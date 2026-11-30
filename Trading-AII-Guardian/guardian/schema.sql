@@ -1,0 +1,51 @@
+-- Guardian-owned database schema. Never run this against the live Trading-AII database.
+CREATE TABLE IF NOT EXISTS guardian_trace_events (
+    event_id UUID PRIMARY KEY,
+    trace_id UUID NOT NULL,
+    parent_event_id UUID NULL,
+    occurred_at TIMESTAMPTZ NOT NULL,
+    event_type TEXT NOT NULL,
+    component TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    symbol TEXT NULL,
+    timeframe TEXT NULL,
+    code_version TEXT NULL,
+    status TEXT NOT NULL,
+    duration_ms DOUBLE PRECISION NULL,
+    payload JSONB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_guardian_trace_trace_id ON guardian_trace_events(trace_id);
+CREATE INDEX IF NOT EXISTS idx_guardian_trace_occurred_at ON guardian_trace_events(occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_guardian_trace_symbol_time ON guardian_trace_events(symbol, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_guardian_trace_component ON guardian_trace_events(component, occurred_at DESC);
+
+CREATE TABLE IF NOT EXISTS guardian_issues (
+    issue_id TEXT PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    title TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    status TEXT NOT NULL,
+    first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    acknowledged_at TIMESTAMPTZ NULL,
+    resolved_at TIMESTAMPTZ NULL,
+    evidence JSONB NOT NULL DEFAULT '{}'::jsonb,
+    user_decisions JSONB NOT NULL DEFAULT '[]'::jsonb
+);
+CREATE INDEX IF NOT EXISTS idx_guardian_issues_status ON guardian_issues(status, severity);
+
+CREATE TABLE IF NOT EXISTS guardian_daily_reports (
+    report_date DATE PRIMARY KEY,
+    timezone TEXT NOT NULL DEFAULT 'Asia/Dhaka',
+    generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    report JSONB NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS guardian_code_snapshots (
+    snapshot_id BIGSERIAL PRIMARY KEY,
+    repository TEXT NOT NULL,
+    git_ref TEXT NULL,
+    commit_sha TEXT NULL,
+    file_manifest JSONB NOT NULL,
+    detected_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
