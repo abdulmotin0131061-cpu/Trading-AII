@@ -1,0 +1,50 @@
+# Trading-AII Guardian
+
+Independent, human-controlled auditor for the Trading-AII signal bot.
+
+> **Safety boundary:** Guardian is read-only against the live Trading-AII database and has no live trading or deployment credentials. It never edits or deploys the live bot. Improvements are developed in an isolated branch/environment and require explicit human approval before any deployment.
+
+## Phase 1 status
+
+This branch starts the project foundation. It establishes the event/trace contract, configuration, audit database schema, and a local event recorder. It is a scaffold, not yet a production 24/7 service.
+
+## The one-by-one calculation audit requirement
+
+Guardian can inspect every calculation only if Trading-AII emits a structured trace at each relevant execution point. The intended trace chain is:
+
+1. Market-data request: provider, symbol, interval, request time, response time, status, candle timestamps, raw-data hash and validation outcome. Do not store API secrets.
+2. Data preparation: input row count, selected candle timestamps, missing-value handling, sorting, resampling and normalized input values (or a privacy-safe payload reference).
+3. Every indicator: exact function/version, parameters, input values or immutable input reference, intermediate values, output value, rounding, and errors.
+4. Every vote/feature: indicator output, BUY/SELL/NEUTRAL mapping, weight, adjusted weight, contribution to each side and reason.
+5. Every filter: threshold, observed value, pass/fail, and reason.
+6. Decision aggregation: all component scores, formula/version, denominator, final score, confidence definition, conflicts, gates and final decision.
+7. Signal construction: symbol, side, signal timestamp, intended entry/expiry, price source, code version and trace ID.
+8. Outcome verification: source, entry/exit observations, expiry, payout assumptions, result status and any mismatch with the broker/platform.
+
+A trace event must be emitted **inside or immediately around the function that performs the calculation**. A monitor watching only Telegram messages or database trade rows cannot reconstruct hidden intermediate calculations accurately.
+
+## Repository layout
+
+- `guardian/`: configuration, event contract, local trace recorder and SQL schema.
+- `docs/`: integration contract for instrumenting Trading-AII.
+
+## Run locally
+
+1. Create a virtual environment.
+2. Install: `pip install -r Trading-AII-Guardian/requirements.txt`
+3. Copy `.env.example` to `.env` and configure a dedicated Guardian audit database.
+4. Run a small trace smoke test: `python -m guardian.smoke_test`
+
+Do not point Guardian at a production database with write privileges. Use a separate audit database. The live bot connection, if later added, must be read-only.
+
+## Next phases
+
+1. Add safe, read-only connection to Trading-AII and instrument the actual bot code.
+2. Add system health, API/data quality and event completeness checks.
+3. Add performance analysis and statistically cautious issue detection.
+4. Add persistent issue lifecycle, deduplicated Telegram alerts and Dhaka midnight reports.
+5. Add local/cloud reasoning with evidence-bound outputs.
+6. Add isolated patch generation, tests, walk-forward backtests, shadow and paper trading.
+7. Add approval-gated deployment and rollback proposal workflow.
+
+No profitability or signal accuracy is claimed by this project.
