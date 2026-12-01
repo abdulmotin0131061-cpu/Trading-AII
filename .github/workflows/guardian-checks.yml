@@ -25,7 +25,7 @@ jobs:
           python -m py_compile ../main.py
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-      - name: Report source calculation trace coverage
-        run: python -m guardian.source_audit ../main.py
+      - name: Enforce minimum calculation trace coverage
+        run: python -m guardian.source_audit ../main.py --fail-on-uninstrumented
       - name: Build static purpose and dependency inventory
         run: python -m guardian.purpose_map ../main.py
