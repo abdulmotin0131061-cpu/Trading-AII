@@ -63,10 +63,13 @@ def build_purpose_map(source: str, runtime_events: list[dict[str, Any]] | None =
     functions: dict[str, dict[str, Any]] = {}
     class_names: set[str] = set()
     module_docstring = ast.get_docstring(tree) or ""
-    imports = sorted({
-        node.name.split(".", 1)[0] if isinstance(node, ast.Import) else (node.module or "").split(".", 1)[0]
-        for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom))
-    })
+    import_names = set()
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            import_names.update(alias.name.split(".", 1)[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            import_names.add(node.module.split(".", 1)[0])
+    imports = sorted(import_names)
     top_level_functions = sorted(
         node.name for node in tree.body
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
