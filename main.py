@@ -1194,11 +1194,10 @@ def _request_json(url, timeout, retries=API_RETRIES):
     retry_reasons = []
     final_http_status = None
     provider_error_code = None
-
-
+    attempt_count = 0
 
     for attempt in range(retries + 1):
-
+        attempt_count = attempt + 1
         response = None
 
         try:
@@ -1272,6 +1271,15 @@ def _request_json(url, timeout, retries=API_RETRIES):
 
 
 
+            _guardian_formula_trace(
+                "market_data.http", "provider_http_request_success",
+                inputs={"timeout_seconds": timeout, "maximum_retries": retries},
+                intermediates={"attempt_count": attempt_count, "retry_reasons": retry_reasons},
+                outputs={"http_status": final_http_status,
+                         "provider_error_code": provider_error_code,
+                         "response_type": type(data).__name__},
+                decision={"request_succeeded": True},
+            )
             return data
 
 
@@ -1319,7 +1327,7 @@ def _request_json(url, timeout, retries=API_RETRIES):
     _guardian_formula_trace(
         "market_data.http", "provider_http_request_failed",
         inputs={"timeout_seconds": timeout, "maximum_retries": retries},
-        intermediates={"attempt_count": len(retry_reasons) + 1,
+        intermediates={"attempt_count": attempt_count,
                        "retry_reasons": retry_reasons},
         outputs={"http_status": final_http_status,
                  "provider_error_code": provider_error_code,
