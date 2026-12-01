@@ -155,10 +155,11 @@ Trading-AII bot uses its own root-level `.env` based on
 4. Finish ML formula/trace coverage. A chronological expanding-window
    walk-forward evaluator now exists for stored ML features/outcomes; validate
    its source DB data and add a full candle/strategy backtest separately.
-5. Add trace-coverage enforcement so a changed calculation cannot silently
-   lose its audit event.
+5. Extend trace coverage from selected formula summaries to every required
+   intermediate assignment, array transformation, branch and early return.
 6. Add database retention/backup policy and live alert-delivery integration tests.
-7. Add isolated improvement proposals and backtest/shadow/paper validation.
+7. Automatic isolated patch generation/execution, shadow comparison and
+   paper-trading orchestration remain future work; saved proposals are plans only.
 8. Only after human review, configure the hosting service and deploy the worker.
 
 No signal accuracy or profitability is claimed.
@@ -169,7 +170,10 @@ No signal accuracy or profitability is claimed.
 - Performance analytics now calculate verified WIN/LOSS/DRAW counts, rates, streaks, and breakdowns by asset/direction/timeframe/market condition when those fields are present. Monetary expectancy, profit factor and drawdown are intentionally marked unavailable unless net P&L is recorded for every outcome; no payout assumptions are fabricated.
 - GitHub source change monitoring polls the configured public/private repository ref, compares complete Git blob manifests, stores a baseline and reports added/modified/deleted paths. It is read-only and never deploys or edits code.
 - Private Telegram commands support acknowledgement, ignore, user-reported-fixed and reopen states. A user-reported fix is not called resolved until independently verified.
-- Still outstanding: full indicator formula traces, purpose/dependency mapping, true monetary performance data, robust change-to-issue verification, local LLM, backtest/OOS/walk-forward, shadow/paper trading, approval-gated patch/rollback, independent watchdog, and production integration tests.
+- Purpose/dependency inventory, local-first/cloud-fallback diagnostics, walk-forward ML evaluation, expanded health checks and a separately runnable watchdog have since been added.
+- Outcome traces now carry timeframe, ATR volatility state, indicator score, ML status and historical evidence status. Reports can segment by asset, direction, timeframe, volatility state, signal-score band, ML status and historical-evidence status.
+- The signal score is explicitly not treated as a calibrated probability. The current bot does not record a named strategy ID or actual per-trade net P&L/stake/payout, so strategy leaders and true monetary metrics remain unavailable rather than fabricated.
+- Still outstanding: complete every intermediate calculation trace; real runtime integration verification; full candle/strategy backtesting; shadow/paper trading; automated patch/test runner; approval-gated rollback executor; database retention/backup; robust change-to-issue verification; and production integration tests.
 
 ## Offline walk-forward validation
 
@@ -247,3 +251,14 @@ In the configured private Telegram chat:
 Mode choice is persisted in Guardian PostgreSQL. It never authorizes live code
 edits, strategy changes, trade execution, merge or deployment. The automated
 patch/test runner is still not implemented.
+
+
+## Performance evidence fields
+
+Verified outcome events now include the source bot timeframe, ATR volatility state,
+indicator directional score, ML status and historical-evidence status. Daily
+analytics segment results across those fields as well as asset and direction.
+The score bands are descriptive only: the source bot's indicator confidence is
+not a calibrated win probability. No named strategy identifier or monetary
+stake/payout/net-P&L is currently recorded by the source bot, so Guardian marks
+those strategy/monetary comparisons unavailable instead of inventing them.
