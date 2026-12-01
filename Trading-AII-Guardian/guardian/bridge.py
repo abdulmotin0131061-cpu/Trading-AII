@@ -40,6 +40,12 @@ def get_active_timeframe() -> str | None:
 def data_fingerprint(data: Any) -> dict[str, Any]:
     """Describe a large input without silently dropping it from the audit."""
     try:
+        if hasattr(data, "tobytes") and hasattr(data, "shape") and hasattr(data, "dtype"):
+            raw = data.tobytes()
+            return {"sha256": hashlib.sha256(raw).hexdigest(),
+                    "shape": list(data.shape), "dtype": str(data.dtype),
+                    "element_count": int(data.size), "byte_count": len(raw),
+                    "trace_completeness": "HASH_ONLY"}
         if hasattr(data, "to_json"):
             raw = data.to_json(orient="split", date_format="iso").encode("utf-8")
             rows = int(len(data))
