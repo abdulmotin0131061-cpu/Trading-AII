@@ -51,6 +51,25 @@ def _reply_for_command(text: str) -> str | None:
             f"Guardian mode changed to {requested}. "
             "এই mode live code/strategy পরিবর্তন বা trade execution অনুমোদন করে না."
         )
+    if command == "/mode":
+        modes = {"observer", "investigator", "improvement"}
+        current = get_runtime_state("guardian_mode", "observer").lower()
+        if len(parts) == 1:
+            return (
+                f"Guardian mode: {current}.\n"
+                "observer = read-only monitoring and alerts\n"
+                "investigator = evidence-linked investigation\n"
+                "improvement = investigation plus saved improvement proposals\n"
+                "No mode can edit live code, change strategy or execute trades."
+            )
+        requested = parts[1].lower()
+        if requested not in modes:
+            return "Mode সঠিক নয়। ব্যবহার করুন: /mode observer, /mode investigator, অথবা /mode improvement"
+        set_runtime_state("guardian_mode", requested)
+        return (
+            f"Guardian mode changed to {requested}. "
+            "এই mode live code/strategy পরিবর্তন বা trade execution অনুমোদন করে না."
+        )
     if command == "/proposals":
         items = recent_improvement_proposals(30)
         if not items:
