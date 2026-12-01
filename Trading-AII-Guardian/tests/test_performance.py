@@ -59,11 +59,11 @@ class PerformanceTests(unittest.TestCase):
 
     def test_streak_order_normalizes_mixed_timezone_offsets(self):
         report = analyze_verified_outcomes([
-            event("LOSS", when="2026-01-01T00:30:00+02:00"),
-            event("WIN", when="2025-12-31T23:00:00+00:00"),
+            event("WIN", when="2026-01-01T01:00:00+02:00"),
             event("LOSS", when="2025-12-31T23:30:00+00:00"),
+            event("LOSS", when="2026-01-01T01:00:00+01:00"),
         ])
-        # UTC order: WIN at 23:00, LOSS at 23:30, LOSS at 22:30+02 (=00:30Z).
+        # UTC order: WIN at 23:00, LOSS at 23:30, LOSS at 00:00 next day.
         self.assertEqual(report["longest_loss_streak"], 2)
         self.assertEqual(report["longest_win_streak"], 1)
 
