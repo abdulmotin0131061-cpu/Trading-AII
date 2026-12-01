@@ -32,12 +32,25 @@ A trace event must be emitted **inside or immediately around the function that p
 - `guardian/`: configuration, event contract, local trace recorder, source-bot bridge, audit storage and SQL schema.
 - `docs/`: integration contract and source-bot environment template.\n- `guardian/runner.py`: separate alert/report worker.\n- `DEPLOYMENT.md`: manual worker deployment steps.
 
-## Run locally
+## Run the Guardian worker locally
 
-1. Create a virtual environment.
-2. Install: `pip install -r Trading-AII-Guardian/requirements.txt`
-3. Copy `.env.example` to `.env` and configure a dedicated Guardian audit database. Configure source-bot credentials separately using `docs/TRADING_AII_ENV.example`.
-4. Run a small trace smoke test: `python -m guardian.smoke_test`
+From the repository root:
+
+```bash
+cd Trading-AII-Guardian
+python -m venv .venv
+# Activate .venv, then:
+pip install -r requirements.txt
+cp .env.example .env
+python -m guardian.init_db
+python -m guardian.smoke_test
+python -m guardian.runner
+```
+
+Configure a dedicated Guardian audit database before `init_db`. To configure the
+source Trading-AII bot, copy the variable names from
+`docs/TRADING_AII_ENV.example` into a separate root-level `.env`; never commit
+that file. The source bot runs from the repository root with `python main.py`.
 
 Do not point Guardian at a production database with write privileges. Use a separate audit database. The live bot connection, if later added, must be read-only.
 
