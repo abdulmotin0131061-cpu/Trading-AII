@@ -14,7 +14,7 @@ from typing import Any
 from uuid import uuid4
 
 from .events import TraceEvent, new_trace_id
-from .trace import emit_event, _safe_value, trace_function, _ACTIVE_TRACE_ID
+from .trace import emit_event, _safe_value, trace_function, _ACTIVE_TRACE_ID, _ACTIVE_SYMBOL, _ACTIVE_TIMEFRAME
 
 logger = logging.getLogger("trading_aii_guardian.bridge")
 
@@ -27,6 +27,14 @@ def new_signal_trace_id() -> str:
 def get_active_trace_id() -> str | None:
     """Return the current nested calculation's correlation ID, if any."""
     return _ACTIVE_TRACE_ID.get()
+
+
+def get_active_symbol() -> str | None:
+    return _ACTIVE_SYMBOL.get()
+
+
+def get_active_timeframe() -> str | None:
+    return _ACTIVE_TIMEFRAME.get()
 
 
 def data_fingerprint(data: Any) -> dict[str, Any]:
