@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from guardian import issue_commands
 from guardian.issue_tracker import has_new_evidence_since_user_action
+from guardian import runner
 
 
 ISSUE = "guardian-" + "a" * 24
@@ -59,6 +60,18 @@ class IssueCommandTests(unittest.TestCase):
             reply = issue_commands._reply_for_command("/mode auto-trade")
         save.assert_not_called()
         self.assertIn("Mode সঠিক নয়", reply)
+
+    def test_successful_repeat_alert_advances_evidence_baseline(self):
+        with patch.object(runner, "record_issue_system_escalation") as save:
+            runner._advance_escalation_baseline(ISSUE, "acknowledged", True)
+        save.assert_called_once()
+        self.assertEqual(save.call_args.args[0], ISSUE)
+
+    def test_failed_or_unacknowledged_alert_does_not_advance_baseline(self):
+        with patch.object(runner, "record_issue_system_escalation") as save:
+            runner._advance_escalation_baseline(ISSUE, "ignored", False)
+            runner._advance_escalation_baseline(ISSUE, "open", True)
+        save.assert_not_called()
 
     def test_invalid_issue_id_is_rejected(self):
         reply = issue_commands._reply_for_command("/ack guardian-not-an-id")
