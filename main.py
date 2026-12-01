@@ -4171,16 +4171,29 @@ def calculate_indicators(values, symbol="EUR/USD", trace_id=None):
 
 
     if "volume" in df.columns:
-
-        df["volume"] = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0)
-
+        raw_volume = pd.to_numeric(df["volume"], errors="coerce")
+        invalid_volume_count = int(raw_volume.isna().sum())
+        negative_volume_count = int((raw_volume < 0).sum())
+        df["volume"] = raw_volume.fillna(0.0)
         volume_available = bool(df["volume"].sum() > 0)
-
+        volume_source_present = True
     else:
-
+        invalid_volume_count = len(df)
+        negative_volume_count = 0
         df["volume"] = 0.0
-
         volume_available = False
+        volume_source_present = False
+    _guardian_formula_trace(
+        "indicator.pipeline", "volume_column_validation",
+        inputs={"row_count": len(df), "volume_column_present": volume_source_present},
+        intermediates={"invalid_volume_count": invalid_volume_count,
+                       "negative_volume_count": negative_volume_count},
+        outputs={"total_volume": float(df["volume"].sum()),
+                 "positive_volume_rows": int((df["volume"] > 0).sum()),
+                 "volume_available": volume_available},
+        data_quality={"invalid_values_replaced_with_zero": invalid_volume_count,
+                      "negative_values_retained_as_supplied": negative_volume_count},
+    )
 
 
 
