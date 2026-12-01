@@ -4497,7 +4497,7 @@ def _mark_unavailable(trade_id):
 
 
 
-def complete_trade_and_learn(trade_id, symbol, result, entry_price, indicator_opinions):
+def complete_trade_and_learn(trade_id, symbol, result, entry_price, indicator_opinions, trace_id=None):
 
     try:
 
@@ -4561,6 +4561,7 @@ def complete_trade_and_learn(trade_id, symbol, result, entry_price, indicator_op
 
 
 
+            learning_updates = []
             for name, opinion in (indicator_opinions or {}).items():
 
                 if name not in DEFAULT_WEIGHTS or not isinstance(opinion, dict):
@@ -4584,31 +4585,31 @@ def complete_trade_and_learn(trade_id, symbol, result, entry_price, indicator_op
 
 
                 cur.execute(
-
                     """
-
                     UPDATE indicator_weights
-
                     SET accuracy_factor=LEAST(GREATEST(accuracy_factor + %s, 0.50), 1.50)
-
                     WHERE symbol=%s AND name=%s
-
                     """,
-
                     (delta, symbol, name),
-
                 )
+                learning_updates.append({"indicator": name, "signal": signal,
+                                         "trade_side": trade_side, "correct": correct,
+                                         "accuracy_factor_delta": delta})
 
 
 
             conn.commit()
-
+            if GUARDIAN_OBSERVER_AVAILABLE and trace_id:
+                record_stage(
+                    trace_id=trace_id, component="learning.indicator_weights",
+                    operation="apply_market_specific_accuracy_updates", symbol=symbol,
+                    inputs={"trade_id": trade_id, "result": result, "trade_side": trade_side},
+                    outputs={"updates": learning_updates, "update_count": len(learning_updates)},
+                    data_quality={"market_scoped_updates": True},
+                )
             cur.close()
-
             return True
-
     except Exception as exc:
-
         print(f"Complete/Learn Transaction Error: {exc}")
 
         return False
@@ -4852,7 +4853,7 @@ def check_result():
 
 
 
-        if not complete_trade_and_learn(trade_id, symbol, result, entry_price, indicator_opinions):
+        if not complete_trade_and_learn(trade_id, symbol, result, entry_price, indicator_opinions, trace_id=_trace_id):
 
             continue
 
