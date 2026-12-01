@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from guardian import code_monitor
@@ -6,8 +7,9 @@ from guardian import code_monitor
 
 class CodeMonitorTests(unittest.TestCase):
     def test_first_complete_snapshot_is_baseline_without_alert(self):
-        with patch.object(code_monitor.settings, "source_github_repo", "owner/repo"), \
-             patch.object(code_monitor.settings, "source_github_ref", "main"), \
+        with patch.object(code_monitor, "settings", SimpleNamespace(
+            source_github_repo="owner/repo", source_github_ref="main"
+        )), \
              patch.object(code_monitor, "fetch_repository_manifest",
                           return_value=("commit-a", {"main.py": "blob-a"})), \
              patch.object(code_monitor, "latest_code_snapshot", return_value=None), \
@@ -48,7 +50,9 @@ class CodeMonitorTests(unittest.TestCase):
         save.assert_not_called()
 
     def test_rejects_invalid_repository_identifier(self):
-        with patch.object(code_monitor.settings, "source_github_repo", "../bad/repo"):
+        with patch.object(code_monitor, "settings", SimpleNamespace(
+            source_github_repo="../bad/repo", source_github_ref="main"
+        )):
             with self.assertRaises(ValueError):
                 code_monitor.check_source_changes()
 
