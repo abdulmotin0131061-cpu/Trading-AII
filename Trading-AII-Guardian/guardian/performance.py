@@ -7,7 +7,7 @@ unavailable when the source bot does not provide those values.
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -21,6 +21,16 @@ def _number(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return result if result == result and abs(result) != float("inf") else None
+
+
+def _utc_sort_key(value: Any) -> datetime:
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        return stamp.astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return datetime.min.replace(tzinfo=timezone.utc)
 
 
 def _group_metrics(items: list[dict[str, Any]]) -> dict[str, Any]:
@@ -99,7 +109,7 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
     summary = _group_metrics(outcomes)
     decisive = [x for x in outcomes if x["result"] in DECISIVE]
     # Consecutive streaks use event chronology, not database retrieval order.
-    ordered = sorted(outcomes, key=lambda x: str(x.get("occurred_at") or ""))
+    ordered = sorted(outcomes, key=lambda x: _utc_sort_key(x.get("occurred_at")))
     longest = {"WIN": 0, "LOSS": 0}
     current_result, current_count = None, 0
     for item in ordered:
