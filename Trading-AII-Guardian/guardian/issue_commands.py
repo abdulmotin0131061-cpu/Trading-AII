@@ -62,7 +62,7 @@ def _reply_for_command(text: str) -> str | None:
             if hasattr(occurred, "isoformat"):
                 occurred = occurred.isoformat()
             lines.append(
-                f"\\n#{index} {occurred} | {event.get('component')}/{event.get('operation')} "
+                f"\n#{index} {occurred} | {event.get('component')}/{event.get('operation')} "
                 f"[{event.get('status')}] | {event.get('duration_ms')} ms"
             )
             payload = event.get("payload") or {}
@@ -75,7 +75,7 @@ def _reply_for_command(text: str) -> str | None:
         if page < pages:
             lines.append(f"Next page: /trace {parts[1]} {page + 1}")
         lines.append("Trace values are bounded/redacted summaries; check completeness markers before treating them as full calculation capture.")
-        return "\\n".join(lines)
+        return "\n".join(lines)
     if command == "/validate":
         args = text.strip().split()
         if len(args) != 4:
