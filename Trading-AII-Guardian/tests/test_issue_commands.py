@@ -45,8 +45,10 @@ class IssueCommandTests(unittest.TestCase):
         self.assertIn("No mode can edit live code", reply)
 
     def test_mode_command_persists_valid_mode(self):
-        with patch.object(issue_commands, "get_runtime_state", return_value="observer"), \\
-             patch.object(issue_commands, "set_runtime_state") as save:
+        with (
+            patch.object(issue_commands, "get_runtime_state", return_value="observer"),
+            patch.object(issue_commands, "set_runtime_state") as save,
+        ):
             reply = issue_commands._reply_for_command("/mode improvement")
         save.assert_called_once_with("guardian_mode", "improvement")
         self.assertIn("improvement", reply)
