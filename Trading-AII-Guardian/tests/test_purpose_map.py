@@ -29,6 +29,37 @@ def unused_helper():
         self.assertEqual(report["dependency_edge_count"], 1)
         self.assertEqual(report["semantic_certainty"], "HEURISTIC_NOT_PROOF")
 
+    def test_qualified_names_preserve_duplicate_class_methods_and_report_ambiguity(self):
+        source = '''
+def same_name():
+    return 1
+
+class First:
+    def same_name(self):
+        return same_name()
+
+class Second:
+    def same_name(self):
+        return 2
+
+def caller():
+    return same_name()
+'''
+        report = build_purpose_map(source, runtime_events=[
+            {"operation": "First.same_name"},
+            {"operation": "same_name"},
+        ])
+        by_qualified = {x["qualified_name"]: x for x in report["functions"]}
+        self.assertIn("same_name", by_qualified)
+        self.assertIn("First.same_name", by_qualified)
+        self.assertIn("Second.same_name", by_qualified)
+        self.assertEqual(by_qualified["First.same_name"]["runtime_observation"], "OBSERVED")
+        self.assertEqual(by_qualified["Second.same_name"]["runtime_observation"],
+                         "AMBIGUOUS_RUNTIME_MATCH")
+        self.assertGreater(report["ambiguous_call_count"], 0)
+        self.assertTrue(all(x["resolution"] == "AMBIGUOUS_NOT_GUESSED"
+                            for x in report["ambiguous_calls"]))
+
     def test_runtime_absence_is_not_labelled_as_broken(self):
         report = build_purpose_map("def _unused():\n    return None\n")
         item = report["functions"][0]
