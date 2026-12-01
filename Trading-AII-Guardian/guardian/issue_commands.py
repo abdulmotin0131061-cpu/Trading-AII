@@ -25,16 +25,16 @@ def _reply_for_command(text: str) -> str | None:
             "/ack guardian-<24hex> [note] — acknowledge; suppress ordinary repeats\n"
             "/ignore guardian-<24hex> [note] — suppress unless critical risk\n"
             "/fixed guardian-<24hex> [note] — you report a fix; Guardian has NOT verified it\n"
-            "/reopen guardian-<24hex> [note] — ask Guardian to investigate again\\n"
-            "/proposals — show saved improvement proposals\\n"
-            "/approve-test guardian-proposal-<12hex> — approve isolated testing only\\n"
+            "/reopen guardian-<24hex> [note] — ask Guardian to investigate again\n"
+            "/proposals — show saved improvement proposals\n"
+            "/approve-test guardian-proposal-<12hex> — approve isolated testing only\n"
             "/reject-proposal guardian-proposal-<12hex> — reject the proposal"
         )
     if command == "/proposals":
         items = recent_improvement_proposals(30)
         if not items:
             return "Guardian: এখনো কোনো Improvement Proposal নেই।"
-        return "Guardian improvement proposals:\\n" + "\\n".join(
+        return "Guardian improvement proposals:\n" + "\n".join(
             f"{x['status']} | {x['risk_level']} | {x['proposal_id']} | {x['title']}"
             for x in items[:10]
         )
