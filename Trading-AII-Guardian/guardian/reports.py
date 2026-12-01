@@ -6,6 +6,7 @@ from typing import Any
 from psycopg.types.json import Jsonb
 from .audit_store import _connect
 from .notifications import send_telegram
+from .performance import analyze_verified_outcomes
 
 TZ = ZoneInfo("Asia/Dhaka")
 
@@ -35,23 +36,24 @@ def build_daily_report(report_day: date | None = None) -> dict[str, Any]:
                GROUP BY component, operation ORDER BY n DESC LIMIT 10""",
             (start, end),
         ).fetchall()
-        outcomes = conn.execute(
-            """SELECT payload->'outputs'->>'result' AS result, COUNT(*)
-               FROM guardian_trace_events
+        outcome_rows = conn.execute(
+            """SELECT payload FROM guardian_trace_events
                WHERE occurred_at >= %s AND occurred_at <= %s
                  AND component='outcome.verification'
-               GROUP BY result""",
+               ORDER BY occurred_at ASC""",
             (start, end),
         ).fetchall()
-        outcome_counts = {r[0]: r[1] for r in outcomes if r[0]}
-        decisive = outcome_counts.get("WIN", 0) + outcome_counts.get("LOSS", 0)
-        win_rate = (outcome_counts.get("WIN", 0) / decisive * 100.0) if decisive else None
+        performance = analyze_verified_outcomes([row[0] for row in outcome_rows])
+        outcome_counts = {key: performance.get(key, 0)
+                          for key in ("wins", "losses", "draws")}
+        win_rate = performance.get("win_rate_percent")
         report = {
             "date": day.isoformat(), "timezone": "Asia/Dhaka",
             "trace_events": totals[0], "error_events": totals[1],
             "signal_or_trace_groups": totals[2], "components_seen": totals[3],
             "verified_outcomes": outcome_counts,
-            "verified_win_rate_percent": round(win_rate, 2) if win_rate is not None else None,
+            "verified_win_rate_percent": win_rate,
+            "trading_performance": performance,
             "issue_counts": [{"severity": r[0], "status": r[1], "count": r[2]} for r in issues],
             "top_errors": [{"component": r[0], "operation": r[1], "count": r[2]} for r in top_errors],
         }
