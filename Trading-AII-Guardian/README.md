@@ -4,9 +4,13 @@ Independent, human-controlled auditor for the Trading-AII signal bot.
 
 > **Safety boundary:** Guardian is read-only against the live Trading-AII database and has no live trading or deployment credentials. It never edits or deploys the live bot. Improvements are developed in an isolated branch/environment and require explicit human approval before any deployment.
 
-## Phase 1 status
+## Development status
 
-This branch starts the project foundation. It establishes the event/trace contract, configuration, audit database schema, and a local event recorder. It is a scaffold, not yet a production 24/7 service.
+**Phase 1 foundation:** event/trace contract, configuration, audit schema, local event recorder.
+
+**Phase 2 added:** PostgreSQL persistence in the Guardian-owned database, deduplicated issue tracking with acknowledgement/resolution states, and a basic self-health check. Trace events continue to be written to the local structured log if the Guardian database is unavailable.
+
+This is still a development scaffold, not a production 24/7 service. It has not yet been connected to every live Trading-AII calculation, and no claim of complete calculation coverage is made.
 
 ## The one-by-one calculation audit requirement
 
