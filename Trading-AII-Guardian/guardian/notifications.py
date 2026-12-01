@@ -21,6 +21,7 @@ def send_telegram(text: str) -> bool:
         )
         response.raise_for_status()
         return bool(response.json().get("ok"))
-    except Exception:
-        logger.exception("Guardian Telegram notification failed")
+    except Exception as exc:
+        # Do not log request URLs; Telegram bot tokens are part of the URL path.
+        logger.error("Guardian Telegram notification failed (%s)", type(exc).__name__)
         return False
