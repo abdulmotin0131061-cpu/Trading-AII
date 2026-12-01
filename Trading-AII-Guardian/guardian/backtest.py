@@ -239,6 +239,39 @@ def fetch_readonly_training_records(symbol: str, side: str, timeframe: str,
     return records
 
 
+def run_source_walk_forward(
+    symbol: str, side: str, timeframe: str, *, limit: int = 5000,
+    min_train: int = 50, test_window: int = 20,
+    learning_rate: float = 0.1, l2: float = 0.01, iterations: int = 300,
+) -> dict[str, Any]:
+    """Run and persist a read-only walk-forward evaluation for one market/side."""
+    symbol = symbol.strip().upper()
+    side = side.strip().upper()
+    timeframe = timeframe.strip()
+    if not symbol or len(symbol) > 32 or any(ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_-." for ch in symbol):
+        raise ValueError("symbol contains unsupported characters")
+    if side not in {"BUY", "SELL"}:
+        raise ValueError("side must be BUY or SELL")
+    if not timeframe or len(timeframe) > 16:
+        raise ValueError("timeframe must be 1-16 characters")
+
+    rows = fetch_readonly_training_records(symbol, side, timeframe, limit)
+    report = run_walk_forward(
+        rows, min_train=min_train, test_window=test_window,
+        learning_rate=learning_rate, l2=l2, iterations=iterations,
+    )
+    report.update({
+        "symbol": symbol, "side": side, "timeframe": timeframe,
+        "source": "read_only_completed_trade_history",
+    })
+    if settings.audit_database_url:
+        save_validation_run(symbol, side, timeframe, report)
+        report["persistence_status"] = "SAVED_TO_GUARDIAN_DATABASE"
+    else:
+        report["persistence_status"] = "NOT_SAVED: GUARDIAN_DATABASE_URL is not configured"
+    return report
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--symbol", required=True)
@@ -251,17 +284,11 @@ def main() -> None:
     parser.add_argument("--l2", type=float, default=0.01)
     parser.add_argument("--iterations", type=int, default=300)
     args = parser.parse_args()
-    rows = fetch_readonly_training_records(args.symbol, args.side, args.timeframe, args.limit)
-    report = run_walk_forward(rows, min_train=args.min_train, test_window=args.test_window,
-                               learning_rate=args.learning_rate, l2=args.l2,
-                               iterations=args.iterations)
-    report.update({"symbol": args.symbol, "side": args.side, "timeframe": args.timeframe,
-                   "source": "read_only_completed_trade_history"})
-    if settings.audit_database_url:
-        save_validation_run(args.symbol, args.side, args.timeframe, report)
-        report["persistence_status"] = "SAVED_TO_GUARDIAN_DATABASE"
-    else:
-        report["persistence_status"] = "NOT_SAVED: GUARDIAN_DATABASE_URL is not configured"
+    report = run_source_walk_forward(
+        args.symbol, args.side, args.timeframe, limit=args.limit,
+        min_train=args.min_train, test_window=args.test_window,
+        learning_rate=args.learning_rate, l2=args.l2, iterations=args.iterations,
+    )
     print(json.dumps(report, indent=2, default=str))
 
 
