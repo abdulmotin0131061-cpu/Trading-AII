@@ -27,6 +27,7 @@ Implemented on the feature branch:
 - Read-only GitHub tree/hash monitoring detects added, changed and deleted files, stores snapshots, and reports changes without modifying or deploying code; selected Python files also receive AST function-body hash comparison.
 - Purpose/dependency inventory parses source modules, function names, docstrings, call edges and runtime-observation windows (heuristic, not semantic proof).
 - Periodic health checks cover Guardian DB, market-data freshness/errors, optional transaction-level read-only source DB access, disk space and process peak RSS.
+- An independent watchdog process checks persistent worker heartbeats and sends outage/recovery alerts; it must run as a separate service to detect worker death.
 - Verified outcome performance analysis: WIN/LOSS/DRAW, win/loss rates, streaks, and asset/direction/timeframe/market-condition buckets when source events include those fields.
 - Conservative evidence-based checks for repeated errors, incomplete traces,
   and a low recent verified win rate (only after a minimum sample).
@@ -97,6 +98,7 @@ hidden intermediate calculations after the fact.
 - `guardian/issue_commands.py`: private Telegram issue acknowledgement and feedback commands.
 - `guardian/purpose_map.py`: static module-purpose and dependency inventory.
 - `guardian/health.py`: Guardian, market-data, optional source DB and resource health checks.
+- `guardian/watchdog.py`: independent process for detecting stale/missing worker heartbeats.
 - `guardian/root_cause.py`: trace-linked, evidence-only root-cause hypotheses.
 - `guardian/improvement_advisor.py`: evidence-gated improvement proposal plans; no automatic patch or live edit.
 - `guardian/backtest.py`: isolated chronological expanding-window ML walk-forward evaluator.
@@ -196,3 +198,12 @@ records approval to begin isolated testing only; it does not authorize editing t
 live bot, changing live strategy, merging, or deploying. /reject-proposal records a
 rejection. Proposal history is stored in Guardian PostgreSQL. Automatic code-patch
 generation and test execution are not yet implemented.
+
+
+## Independent watchdog
+
+The Guardian worker writes a UTC heartbeat to its own database. To monitor worker
+death, run a second process/container with `python -m guardian.watchdog`. Configure
+`GUARDIAN_WATCHDOG_POLL_SECONDS` and `GUARDIAN_WATCHDOG_STALE_SECONDS`. The
+watchdog alerts once per outage and on recovery. It cannot alert on Guardian DB
+failure using the same DB, so an external uptime monitor is still recommended.
