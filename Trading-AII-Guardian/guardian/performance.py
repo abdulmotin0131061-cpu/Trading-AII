@@ -140,10 +140,6 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
     summary["by_strategy"] = _bucket(outcomes, "strategy")
     summary["by_dhaka_time_bucket"] = _bucket(outcomes, "dhaka_hour_bucket")
     minimum_segment_sample = 5
-    asset_segments = [
-        (name, metrics) for name, metrics in summary["by_asset"].items()
-        if metrics["decisive_trades"] >= minimum_segment_sample
-    ]
     def leaders_for(segments: dict[str, dict[str, Any]]) -> dict[str, Any]:
         eligible = [
             (name, metrics) for name, metrics in segments.items()
