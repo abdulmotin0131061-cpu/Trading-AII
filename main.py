@@ -1081,7 +1081,7 @@ def send_telegram_msg(message):
 
             if not data.get("ok"):
 
-                print(f"Telegram API Error: {data}")
+                print("Telegram API Error: response was not accepted")
 
                 return False
 
@@ -1091,7 +1091,7 @@ def send_telegram_msg(message):
 
         except Exception as exc:
 
-            print(f"Telegram Send Error: {exc}")
+            print(f"Telegram Send Error: {type(exc).__name__}")
 
             return False
 
@@ -1225,7 +1225,7 @@ def _request_json(url, timeout, retries=API_RETRIES):
 
 
 
-    print(f"Market API Error: {last_error}")
+    print(f"Market API Error: {type(last_error).__name__ if last_error else 'UnknownError'}")
 
     return None
 
