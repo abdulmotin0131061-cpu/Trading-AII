@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from contextlib import contextmanager
 from typing import Any, Iterator
@@ -13,18 +14,30 @@ from .events import TraceEvent, new_trace_id
 
 logger = logging.getLogger("trading_aii_guardian.trace")
 
+_SECRET_KEY_PARTS = ("token", "api_key", "apikey", "password", "passwd",
+                     "secret", "authorization", "database_url", "dsn",
+                     "credential", "chat_id")
+_QUERY_SECRET = re.compile(
+    r"(?i)([?&](?:apikey|api_key|token|password|secret)=)[^&\\s]+"
+)
 
-def _safe_value(value: Any) -> Any:
-    """Convert common Python/numpy-like values to JSON-safe representations."""
-    if value is None or isinstance(value, (str, int, float, bool)):
+
+def _safe_value(value: Any, key: str = "") -> Any:
+    """Convert values to JSON-safe data and redact credential-like fields."""
+    normalized_key = key.lower().replace("-", "_")
+    if any(part in normalized_key for part in _SECRET_KEY_PARTS):
+        return "[REDACTED]"
+    if isinstance(value, str):
+        return _QUERY_SECRET.sub(r"\\1[REDACTED]", value)
+    if value is None or isinstance(value, (int, float, bool)):
         return value
     if isinstance(value, dict):
-        return {str(k): _safe_value(v) for k, v in value.items()}
+        return {str(k): _safe_value(v, str(k)) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [_safe_value(v) for v in value]
     if hasattr(value, "item"):
         try:
-            return _safe_value(value.item())
+            return _safe_value(value.item(), key)
         except Exception:
             pass
     if hasattr(value, "isoformat"):
@@ -32,20 +45,15 @@ def _safe_value(value: Any) -> Any:
             return value.isoformat()
         except Exception:
             pass
-    return repr(value)
+    return repr(value)[:500]
 
 
 def emit_event(event: TraceEvent) -> dict[str, Any]:
-    """Log every event locally and persist it when Guardian DB is configured.
-
-    Database failure never changes the source bot's calculation result. The
-    local structured log remains available for later recovery/inspection.
-    """
+    """Log locally and persist to Guardian DB; audit failure never changes bot logic."""
     payload = _safe_value(event.to_dict())
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     original_bytes = len(encoded.encode("utf-8"))
     if original_bytes > settings.trace_payload_limit:
-        # Do not silently pretend a truncated calculation is complete.
         payload["metadata"] = {
             **payload.get("metadata", {}),
             "payload_truncated": True,
@@ -101,17 +109,17 @@ def trace_step(
             intermediates=_safe_value(ctx["intermediates"]),
             outputs=_safe_value(ctx["outputs"]), decision=_safe_value(ctx["decision"]),
             data_quality=_safe_value(ctx["data_quality"]), status=status,
-            error=error, duration_ms=round((time.perf_counter() - started) * 1000, 3),
+            error=_safe_value(error), duration_ms=round((time.perf_counter() - started) * 1000, 3),
         ))
 
 
 def trace_function(component: str):
-    """Coarse entry/exit decorator; use trace_step inside calculations for detail."""
+    """Coarse entry/exit decorator; deliberately does not serialize function arguments."""
     def decorate(func):
         def wrapped(*args, **kwargs):
             trace_id = kwargs.pop("_guardian_trace_id", None) or new_trace_id()
-            with trace_step(component=component, operation=func.__qualname__, trace_id=trace_id,
-                            inputs={"args_repr": repr(args)[:2000], "kwargs": repr(kwargs)[:2000]}):
+            with trace_step(component=component, operation=func.__qualname__,
+                            trace_id=trace_id):
                 return func(*args, **kwargs)
         wrapped.__name__ = getattr(func, "__name__", "wrapped")
         wrapped.__doc__ = func.__doc__
