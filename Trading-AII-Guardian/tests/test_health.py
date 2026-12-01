@@ -31,6 +31,24 @@ class HealthTests(unittest.TestCase):
         result = health._market_data_health(FakeConnection((None, 0, 0)), now)
         self.assertEqual(result["status"], "unknown")
 
+    def test_clock_skew_is_compared_with_database_time(self):
+        now = datetime.now(timezone.utc)
+        database_time = now - timedelta(seconds=8)
+        result = health._clock_health(FakeConnection((database_time,)), now)
+        self.assertEqual(result["status"], "warning")
+        self.assertAlmostEqual(result["system_database_clock_offset_seconds"], 8, delta=0.1)
+
+    def test_network_health_reports_provider_and_optional_telegram(self):
+        with patch.object(health.settings, "market_data_host", "api.twelvedata.com"), \
+             patch.object(health, "_tcp_probe", side_effect=[
+                 {"status": "ok", "host": "api.twelvedata.com"},
+                 {"status": "error", "host": "api.telegram.org"},
+             ]), \
+             patch.dict("os.environ", {"GUARDIAN_TELEGRAM_BOT_TOKEN": "test-token"}):
+            result = health._network_health()
+        self.assertEqual(result["status"], "warning")
+        self.assertEqual(result["checks"]["telegram_api"]["status"], "error")
+
     def test_health_warning_becomes_evidence_based_issue(self):
         result = health.health_findings({
             "checked_at": "2026-12-01T00:00:00+00:00",
