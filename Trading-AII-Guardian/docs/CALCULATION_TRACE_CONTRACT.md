@@ -65,3 +65,55 @@ For each emitted signal, Guardian should calculate expected trace coverage from 
 ## Security and size
 
 Never log API keys, Telegram tokens, database passwords, authorization headers, or other credentials. For large candle arrays, persist a compressed immutable payload separately and log its SHA-256, row count and storage reference. Do not silently truncate calculation evidence and then label it complete.
+
+
+## Source-bot integration adapter (Phase 3)
+
+The repository's current source entry point is `main.py`. The following
+functions are known integration boundaries in that file:
+
+- `get_market_data(symbol, api_key, outputsize=100)`: record request metadata
+  (provider, symbol, interval, requested row count), response status, candle
+  timestamps, row count, validation and a SHA-256 fingerprint. Never record
+  `api_key`, request headers or full credential-bearing URLs.
+- `calculate_indicators(values, symbol=...)`: add one event for each actual
+  indicator calculation inside this function, not just one event around the
+  whole function. Capture the real parameters, intermediate series/last
+  values, raw output and rounded output for RSI, EMA, MACD, ADX, Bollinger,
+  VWAP, ATR, candle and trend calculations that are actually executed.
+- `fetch_and_analyze_batch(symbols_chunk, api_key)`: create one trace ID for
+  each symbol analysis and connect data, indicators, historical evidence,
+  ML, final decision and signal events with that ID. Do not log the API key.
+- `run_scanner()`: record scheduling, symbols attempted/skipped and the
+  reason for every skip.
+- `check_result()`: record the result data source, actual observation
+  timestamps/prices, expiry comparison, retries and final verification state.
+
+The bridge is available as `guardian.bridge.record_stage`,
+`guardian.bridge.timed_stage`, `guardian.bridge.new_signal_trace_id` and
+`guardian.bridge.data_fingerprint`. Example for an existing calculation:
+
+```python
+from guardian.bridge import record_stage, new_signal_trace_id
+
+trace_id = new_signal_trace_id()
+# Keep the original calculation exactly as it is.
+rsi_value = existing_rsi_calculation(close_series, period=14)
+record_stage(
+    trace_id=trace_id,
+    component="indicator.rsi",
+    operation="existing_rsi_calculation",
+    symbol=symbol,
+    timeframe="1min",
+    inputs={"last_close_values": close_series.tail(20).tolist()},
+    parameters={"period": 14},
+    intermediates={"...": "..."},  # fill with the actual variables used
+    outputs={"rsi_raw": rsi_value},
+)
+```
+
+This example is a pattern, not proof that the source bot is already
+instrumented. The Guardian adapter and redaction hardening are committed,
+but `main.py` has **not** yet been patched at every calculation point.
+Until those source hooks are added and a trace-coverage test passes, all
+signals must be labelled `INCOMPLETE` for calculation audit purposes.
