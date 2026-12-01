@@ -79,8 +79,22 @@ def upsert_issue(
               severity=EXCLUDED.severity,
               last_seen_at=NOW(),
               evidence=guardian_issues.evidence || EXCLUDED.evidence,
-              status=CASE WHEN guardian_issues.status='resolved'
-                          THEN 'open' ELSE guardian_issues.status END
+              status=CASE
+                WHEN guardian_issues.status='resolved'
+                 AND NULLIF(EXCLUDED.evidence->>'latest_event_at', '') IS NOT NULL
+                 AND (EXCLUDED.evidence->>'latest_event_at')::timestamptz
+                     > COALESCE(guardian_issues.resolved_at, '-infinity'::timestamptz)
+                THEN 'open'
+                ELSE guardian_issues.status
+              END,
+              resolved_at=CASE
+                WHEN guardian_issues.status='resolved'
+                 AND NULLIF(EXCLUDED.evidence->>'latest_event_at', '') IS NOT NULL
+                 AND (EXCLUDED.evidence->>'latest_event_at')::timestamptz
+                     > COALESCE(guardian_issues.resolved_at, '-infinity'::timestamptz)
+                THEN NULL
+                ELSE guardian_issues.resolved_at
+              END
             """,
             (issue_id, fingerprint, title, severity, status, Jsonb(evidence or {})),
         )
