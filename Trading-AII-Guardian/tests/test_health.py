@@ -39,7 +39,7 @@ class HealthTests(unittest.TestCase):
         self.assertAlmostEqual(result["system_database_clock_offset_seconds"], 8, delta=0.1)
 
     def test_network_health_reports_provider_and_optional_telegram(self):
-        with patch.object(health.settings, "market_data_host", "api.twelvedata.com"), \
+        with patch.object(health, "settings", SimpleNamespace(market_data_host="api.twelvedata.com")), \
              patch.object(health, "_tcp_probe", side_effect=[
                  {"status": "ok", "host": "api.twelvedata.com"},
                  {"status": "error", "host": "api.telegram.org"},
