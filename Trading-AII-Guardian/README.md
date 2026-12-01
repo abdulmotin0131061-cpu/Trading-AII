@@ -23,7 +23,7 @@ Implemented on the feature branch:
 - Optional Telegram issue alerts and Asia/Dhaka daily reports, persisted in Guardian PostgreSQL.
 - Private Telegram issue controls: /issues, /ack, /ignore, /fixed (user-reported only), and /reopen; only the configured chat can issue commands.
 - Acknowledged/ignored non-critical issues are suppressed; critical issues may be escalated again with an explanation.
-- Read-only GitHub tree/hash monitoring detects added, changed and deleted files, stores snapshots, and reports changes without modifying or deploying code.
+- Read-only GitHub tree/hash monitoring detects added, changed and deleted files, stores snapshots, and reports changes without modifying or deploying code; selected Python files also receive AST function-body hash comparison.
 - Purpose/dependency inventory parses source modules, function names, docstrings, call edges and runtime-observation windows (heuristic, not semantic proof).
 - Periodic health checks cover Guardian DB, market-data freshness/errors, optional transaction-level read-only source DB access, disk space and process peak RSS.
 - Verified outcome performance analysis: WIN/LOSS/DRAW, win/loss rates, streaks, and asset/direction/timeframe/market-condition buckets when source events include those fields.
@@ -117,7 +117,7 @@ python -m guardian.source_audit ../main.py
 python -m guardian.runner
 ```
 
-Configure a dedicated Guardian database before running `init_db`. For optional GitHub code-change alerts, set `TRADING_AII_GITHUB_REPO=owner/repository`, `TRADING_AII_GITHUB_REF=main`, and optionally `TRADING_AII_GITHUB_TOKEN`; the first successful poll is a baseline and later blob-SHA changes are reported. For Telegram commands, use the Guardian bot and send commands from the configured `GUARDIAN_TELEGRAM_CHAT_ID`: `/help`, `/issues`, `/ack guardian-<id>`, `/ignore guardian-<id>`, `/fixed guardian-<id>`, or `/reopen guardian-<id>`. The `/fixed` command records your report but does not mark an issue independently verified. The source
+Configure a dedicated Guardian database before running `init_db`. For optional GitHub code-change alerts, set `TRADING_AII_GITHUB_REPO=owner/repository`, `TRADING_AII_GITHUB_REF=main`, `TRADING_AII_GITHUB_PYTHON_PATHS=main.py`, and optionally `TRADING_AII_GITHUB_TOKEN`; the first successful poll is a baseline and later blob-SHA changes are reported. For Telegram commands, use the Guardian bot and send commands from the configured `GUARDIAN_TELEGRAM_CHAT_ID`: `/help`, `/issues`, `/ack guardian-<id>`, `/ignore guardian-<id>`, `/fixed guardian-<id>`, or `/reopen guardian-<id>`. The `/fixed` command records your report but does not mark an issue independently verified. The source
 Trading-AII bot uses its own root-level `.env` based on
 `docs/TRADING_AII_ENV.example`. Never commit either `.env` file.
 
