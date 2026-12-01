@@ -28,7 +28,7 @@ def _safe_value(value: Any, key: str = "") -> Any:
     if any(part in normalized_key for part in _SECRET_KEY_PARTS):
         return "[REDACTED]"
     if isinstance(value, str):
-        return _QUERY_SECRET.sub(r"\\1[REDACTED]", value)
+        return _QUERY_SECRET.sub(r"\1[REDACTED]", value)
     if value is None or isinstance(value, (int, float, bool)):
         return value
     if isinstance(value, dict):
