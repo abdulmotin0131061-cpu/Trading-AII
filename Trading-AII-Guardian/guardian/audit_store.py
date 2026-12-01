@@ -254,3 +254,21 @@ def record_issue_system_escalation(issue_id: str, note: str) -> None:
                WHERE issue_id=%s""",
             (note, issue_id),
         )
+
+
+def last_sent_daily_report_day():
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT MAX(report_date) FROM guardian_daily_reports WHERE telegram_sent_at IS NOT NULL"
+        ).fetchone()
+    return row[0] if row else None
+
+
+def mark_daily_report_sent(report_day: str) -> None:
+    with _connect() as conn:
+        conn.execute(
+            """UPDATE guardian_daily_reports
+               SET telegram_sent_at=NOW(), delivery_attempts=delivery_attempts+1
+               WHERE report_date=%s""",
+            (report_day,),
+        )
