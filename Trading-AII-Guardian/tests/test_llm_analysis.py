@@ -12,6 +12,7 @@ class LLMAnalysisTests(unittest.TestCase):
                 return None
             def json(self):
                 return {"response": "Local diagnostic"}
+
         issue = {
             "component": "market_data", "symptom": "repeated_trace_errors",
             "title": "Repeated errors", "severity": "warning",
@@ -24,8 +25,10 @@ class LLMAnalysisTests(unittest.TestCase):
             "OPENAI_API_KEY": "cloud-key",
             "GUARDIAN_ANALYSIS_MODEL": "cloud-model",
         }
-        with patch.dict(os.environ, env, clear=True), \\
-             patch("guardian.llm_analysis.requests.post", return_value=Response()) as post:
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch("guardian.llm_analysis.requests.post", return_value=Response()) as post,
+        ):
             result = analyze_issue_with_llm(issue)
         self.assertEqual(result, "Local diagnostic")
         self.assertIn("error_count_in_window", post.call_args.kwargs["json"]["prompt"])
@@ -42,8 +45,10 @@ class LLMAnalysisTests(unittest.TestCase):
             "OPENAI_API_KEY": "cloud-key",
             "GUARDIAN_ANALYSIS_MODEL": "cloud-model",
         }
-        with patch.dict(os.environ, env, clear=True), \\
-             patch("guardian.llm_analysis.requests.post", side_effect=OSError("offline")) as post:
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch("guardian.llm_analysis.requests.post", side_effect=OSError("offline")) as post,
+        ):
             self.assertIsNone(analyze_issue_with_llm({"title": "test"}))
         post.assert_called_once()
 
@@ -51,6 +56,7 @@ class LLMAnalysisTests(unittest.TestCase):
         class LocalResponse:
             def raise_for_status(self):
                 raise OSError("local unavailable")
+
         class CloudResponse:
             def raise_for_status(self):
                 return None
@@ -58,6 +64,7 @@ class LLMAnalysisTests(unittest.TestCase):
                 return {"output": [{"type": "message", "content": [
                     {"type": "output_text", "text": "Cloud fallback diagnostic"}
                 ]}]}
+
         env = {
             "GUARDIAN_LOCAL_LLM_ENABLED": "true",
             "GUARDIAN_LOCAL_LLM_MODEL": "small-local-model",
@@ -66,18 +73,23 @@ class LLMAnalysisTests(unittest.TestCase):
             "OPENAI_API_KEY": "cloud-key",
             "GUARDIAN_ANALYSIS_MODEL": "cloud-model",
         }
-        with patch.dict(os.environ, env, clear=True), \\
-             patch("guardian.llm_analysis.requests.post",
-                   side_effect=[LocalResponse(), CloudResponse()]) as post:
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch("guardian.llm_analysis.requests.post",
+                  side_effect=[LocalResponse(), CloudResponse()]) as post,
+        ):
             result = analyze_issue_with_llm({"title": "test"})
         self.assertEqual(result, "Cloud fallback diagnostic")
         self.assertEqual(post.call_count, 2)
         self.assertIn("api.openai.com", post.call_args.args[0])
 
     def test_disabled_by_default_does_not_call_api(self):
-        with patch.dict(os.environ, {"GUARDIAN_LLM_ANALYSIS_ENABLED": "false",
-                                     "OPENAI_API_KEY": "not-a-real-key",
-                                     "GUARDIAN_ANALYSIS_MODEL": "test-model"}):
+        with patch.dict(os.environ, {
+            "GUARDIAN_LLM_ANALYSIS_ENABLED": "false",
+            "GUARDIAN_LOCAL_LLM_ENABLED": "false",
+            "OPENAI_API_KEY": "not-a-real-key",
+            "GUARDIAN_ANALYSIS_MODEL": "test-model",
+        }):
             with patch("guardian.llm_analysis.requests.post") as post:
                 self.assertIsNone(analyze_issue_with_llm({"title": "test"}))
                 post.assert_not_called()
