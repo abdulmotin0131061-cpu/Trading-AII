@@ -60,6 +60,20 @@ def caller():
         self.assertTrue(all(x["resolution"] == "AMBIGUOUS_NOT_GUESSED"
                             for x in report["ambiguous_calls"]))
 
+    def test_nested_function_calls_are_not_attributed_to_parent(self):
+        report = build_purpose_map("""
+def outer():
+    def inner():
+        return helper()
+    return 1
+
+def helper():
+    return 2
+""")
+        by_name = {x["qualified_name"]: x for x in report["functions"]}
+        self.assertNotIn("helper", by_name["outer"]["calls"])
+        self.assertIn("helper", by_name["outer.inner"]["calls"])
+
     def test_runtime_absence_is_not_labelled_as_broken(self):
         report = build_purpose_map("def _unused():\n    return None\n")
         item = report["functions"][0]
