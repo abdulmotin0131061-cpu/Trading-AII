@@ -26,7 +26,7 @@ Implemented on the feature branch:
 - Acknowledged/ignored non-critical issues are suppressed; critical issues may be escalated again with an explanation.
 - Read-only GitHub tree/hash monitoring detects added, changed and deleted files, stores snapshots, and reports changes without modifying or deploying code; selected Python files also receive AST function-body hash comparison.
 - Purpose/dependency inventory preserves qualified class/nested function names, uniquely resolved static call edges, ambiguous references and runtime-observation windows (heuristic, not semantic proof).
-- Periodic health checks cover Guardian DB, market-data freshness/errors, optional transaction-level read-only source DB access, disk, CPU load, available system memory, database/system clock skew and TCP reachability to market-data/Telegram APIs.
+- Periodic health checks cover Guardian DB, asynchronous trace-writer queue/persistence health, market-data freshness/errors, optional transaction-level read-only source DB access, disk, CPU load, available system memory, database/system clock skew and TCP reachability to market-data/Telegram APIs.
 - An independent watchdog process checks persistent worker heartbeats and sends outage/recovery alerts; it must run as a separate service to detect worker death.
 - Verified outcome performance analysis: WIN/LOSS/DRAW, win/loss rates, streaks, and asset/direction/timeframe/ATR-volatility/signal-score/ML-status/evidence-status buckets when source events include those fields. The indicator score is not a calibrated probability.
 - Conservative evidence-based checks for repeated errors, incomplete traces,
