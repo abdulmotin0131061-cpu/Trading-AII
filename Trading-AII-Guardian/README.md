@@ -8,7 +8,7 @@ Independent, human-controlled auditor for the Trading-AII signal bot.
 
 **Phase 1 foundation:** event/trace contract, configuration, audit schema, local event recorder.
 
-**Phase 2 added:** PostgreSQL persistence in the Guardian-owned database, deduplicated issue tracking with acknowledgement/resolution states, and a basic self-health check. Trace events continue to be written to the local structured log if the Guardian database is unavailable.\n\n**Phase 3 foundation added:** a source-bot bridge (`guardian.bridge`) for correlated per-stage events, input fingerprints, timing, and safer secret redaction. The original `main.py` is not yet instrumented at every calculation point; until those hooks and coverage tests are completed, traces must be treated as incomplete.
+**Phase 2 added:** PostgreSQL persistence in the Guardian-owned database, deduplicated issue tracking with acknowledgement/resolution states, and a basic self-health check. Trace events continue to be written to the local structured log if the Guardian database is unavailable.\n\n**Phase 3 integration added on the feature branch:** `main.py` now reads credentials from environment variables and emits correlated trace events for each indicator output, weighted-vote contributions/gates, historical evidence, ML output, final decision, signal persistence, and Twelve Data outcome comparison. The events explicitly mark indicator internals as partial: intermediate arrays/variables inside every indicator formula are not yet all captured. The Guardian bridge uses a dedicated audit database when `GUARDIAN_DATABASE_URL` is configured.\n\n**Phase 4 services added:** deduplicated Telegram issue alerts (six-hour cooldown), evidence-based diagnostics, Dhaka-time daily reports including verified outcomes, and a standalone Docker worker. The diagnostics are conservative rule-based checks, not an LLM root-cause engine. Deployment and external credentials remain user-configured; no service has been deployed.
 
 This is still a development scaffold, not a production 24/7 service. It has not yet been connected to every live Trading-AII calculation, and no claim of complete calculation coverage is made.
 
@@ -30,13 +30,13 @@ A trace event must be emitted **inside or immediately around the function that p
 ## Repository layout
 
 - `guardian/`: configuration, event contract, local trace recorder, source-bot bridge, audit storage and SQL schema.
-- `docs/`: integration contract for instrumenting Trading-AII.
+- `docs/`: integration contract and source-bot environment template.\n- `guardian/runner.py`: separate alert/report worker.\n- `DEPLOYMENT.md`: manual worker deployment steps.
 
 ## Run locally
 
 1. Create a virtual environment.
 2. Install: `pip install -r Trading-AII-Guardian/requirements.txt`
-3. Copy `.env.example` to `.env` and configure a dedicated Guardian audit database.
+3. Copy `.env.example` to `.env` and configure a dedicated Guardian audit database. Configure source-bot credentials separately using `docs/TRADING_AII_ENV.example`.
 4. Run a small trace smoke test: `python -m guardian.smoke_test`
 
 Do not point Guardian at a production database with write privileges. Use a separate audit database. The live bot connection, if later added, must be read-only.
