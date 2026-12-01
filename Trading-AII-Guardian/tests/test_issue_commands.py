@@ -11,14 +11,14 @@ class IssueCommandTests(unittest.TestCase):
     def test_acknowledgement_suppresses_ordinary_repeats(self):
         issue = {"issue_id": ISSUE, "title": "Test issue"}
         with patch.object(issue_commands, "get_issue", return_value=issue), \
-             patch.object(issue_commands, "set_issue_status") as status:
+             patch.object(issue_commands, "update_issue_status") as status:
             reply = issue_commands._reply_for_command(f"/ack {ISSUE} reviewed")
         status.assert_called_once_with(ISSUE, "acknowledged", "reviewed")
         self.assertIn("acknowledged", reply)
 
     def test_fixed_is_not_claimed_as_independently_verified(self):
         with patch.object(issue_commands, "get_issue", return_value={"issue_id": ISSUE}), \
-             patch.object(issue_commands, "set_issue_status") as status:
+             patch.object(issue_commands, "update_issue_status") as status:
             reply = issue_commands._reply_for_command(f"/fixed {ISSUE} patched")
         status.assert_called_once_with(ISSUE, "user_reported_fixed", "patched")
         self.assertIn("এখনো স্বাধীনভাবে Test", reply)
@@ -36,7 +36,7 @@ class IssueCommandTests(unittest.TestCase):
              patch.object(issue_commands, "get_runtime_state", return_value="0"), \
              patch.object(issue_commands, "poll_telegram_updates", return_value=updates), \
              patch.object(issue_commands, "set_runtime_state") as save, \
-             patch.object(issue_commands, "set_issue_status") as status:
+             patch.object(issue_commands, "update_issue_status") as status:
             issue_commands.process_telegram_commands()
         status.assert_not_called()
         save.assert_called_once_with("telegram_update_offset", "18")
