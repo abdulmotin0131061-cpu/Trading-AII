@@ -138,7 +138,10 @@ def check_source_changes() -> dict[str, Any] | None:
         return None
 
     old_files, old_functions = _normalise_snapshot(previous["file_manifest"] or {})
-    if previous.get("commit_sha") == commit_sha and old_files == current_files:
+    missing_function_baseline = any(
+        path in current_files and path not in old_functions for path in python_paths
+    )
+    if previous.get("commit_sha") == commit_sha and old_files == current_files and not missing_function_baseline:
         return None
 
     added = sorted(set(current_files) - set(old_files))
