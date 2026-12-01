@@ -74,6 +74,22 @@ def indicator_new(values):
         self.assertEqual(validate_trace_coverage(report, fail_on_uninstrumented=True), [])
         self.assertEqual(report["counts"]["full_intermediate_capture"], 0)
 
+    def test_indicator_pipeline_labels_adx_sma_market_regime_explicitly(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        node = next(
+            item for item in ast.walk(tree)
+            if isinstance(item, ast.FunctionDef) and item.name == "calculate_indicators"
+        )
+        function_source = ast.get_source_segment(source, node)
+        for required in (
+            "market_regime.classification", "weak_trend_below", "strong_trend_at_or_above",
+            "TRENDING_BULLISH", "TRENDING_BEARISH", "RANGING_OR_WEAK_TREND",
+            "TRANSITIONAL", "UNKNOWN",
+        ):
+            self.assertIn(required, function_source)
+
     def test_outcome_trace_is_emitted_only_after_source_trade_commit(self):
         source_path = Path(__file__).resolve().parents[2] / "main.py"
         source = source_path.read_text(encoding="utf-8")
