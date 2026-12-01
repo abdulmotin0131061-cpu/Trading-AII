@@ -1,10 +1,24 @@
+import json
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 from guardian import reports
 
 
 class DailyReportTests(unittest.TestCase):
+    def test_purpose_inventory_summary_is_json_serializable(self):
+        summary = reports._purpose_inventory_summary((
+            "owner/repo", "main", "main.py", "commit-1",
+            {
+                "function_count": 1, "dependency_edge_count": 0,
+                "functions": [{"runtime_observation": "OBSERVED"}],
+            },
+            datetime(2026, 12, 1, tzinfo=timezone.utc),
+        ))
+        encoded = json.dumps(summary)
+        self.assertIn("2026-12-01", encoded)
+        self.assertEqual(summary["runtime_observed_count"], 1)
     def test_daily_report_includes_trace_writer_backlog_and_dropped_events(self):
         report = {
             "date": "2026-12-01",
