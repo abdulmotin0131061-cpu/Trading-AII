@@ -62,6 +62,15 @@ def build_purpose_map(source: str, runtime_events: list[dict[str, Any]] | None =
     tree = ast.parse(source)
     functions: dict[str, dict[str, Any]] = {}
     class_names: set[str] = set()
+    module_docstring = ast.get_docstring(tree) or ""
+    imports = sorted({
+        node.name.split(".", 1)[0] if isinstance(node, ast.Import) else (node.module or "").split(".", 1)[0]
+        for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom))
+    })
+    top_level_functions = sorted(
+        node.name for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    )
 
     class Collector(ast.NodeVisitor):
         def __init__(self):
@@ -95,6 +104,11 @@ def build_purpose_map(source: str, runtime_events: list[dict[str, Any]] | None =
                 "async": isinstance(node, ast.AsyncFunctionDef),
                 "purpose_category": category,
                 "purpose_confidence": confidence,
+                "purpose_summary": (
+                    doc.strip().splitlines()[0][:240] if doc.strip()
+                    else f"Inferred from function name: {category.replace('_', ' ')}"
+                ),
+                "purpose_summary_source": "DOCSTRING" if doc.strip() else "NAME_HEURISTIC",
                 "calls": calls,
                 "branch_count": sum(
                     isinstance(x, (ast.If, ast.For, ast.While, ast.Try, ast.Match))
@@ -169,6 +183,14 @@ def build_purpose_map(source: str, runtime_events: list[dict[str, Any]] | None =
         "schema_version": 2,
         "analysis_type": "STATIC_AST_PURPOSE_AND_DEPENDENCY_INVENTORY",
         "semantic_certainty": "HEURISTIC_NOT_PROOF",
+        "module_purpose_summary": (
+            module_docstring.strip().splitlines()[0][:300]
+            if module_docstring.strip() else "No module docstring; module purpose requires human review."
+        ),
+        "module_docstring_present": bool(module_docstring.strip()),
+        "imports": imports,
+        "top_level_function_count": len(top_level_functions),
+        "top_level_functions": top_level_functions,
         "function_count": len(inventory),
         "class_names": sorted(class_names),
         "dependency_edge_count": len(edges),
