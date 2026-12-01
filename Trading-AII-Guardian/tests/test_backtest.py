@@ -41,7 +41,7 @@ class WalkForwardTests(unittest.TestCase):
         records[1]["start_time"] = "2025-12-31T23:30:00+00:00"
         report = run_walk_forward(records, min_train=30, test_window=10, max_folds=2)
         self.assertEqual(report["status"], "COMPLETED_OUT_OF_SAMPLE_EVALUATION")
-        self.assertEqual(report["folds"][0]["train_end"], "2025-12-31T23:30:00+00:00")
+        self.assertEqual(report["folds"][0]["train_start"], "2025-12-31T23:00:00+00:00")
 
     def test_training_only_class_diversity_is_required(self):
         records = [row(i, "WIN") for i in range(80)]
