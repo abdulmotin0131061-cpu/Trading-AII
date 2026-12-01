@@ -99,3 +99,18 @@ CREATE INDEX IF NOT EXISTS idx_guardian_proposals_status
 CREATE UNIQUE INDEX IF NOT EXISTS idx_guardian_one_active_proposal_per_issue
     ON guardian_improvement_proposals(issue_id)
     WHERE status IN ('draft', 'approved_for_testing', 'testing');
+
+
+CREATE TABLE IF NOT EXISTS guardian_purpose_inventories (
+    inventory_id BIGSERIAL PRIMARY KEY,
+    repository TEXT NOT NULL,
+    git_ref TEXT NOT NULL,
+    source_path TEXT NOT NULL,
+    commit_sha TEXT NOT NULL,
+    inventory JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(repository, git_ref, source_path, commit_sha)
+);
+CREATE INDEX IF NOT EXISTS idx_guardian_purpose_inventory_latest
+    ON guardian_purpose_inventories(repository, git_ref, source_path, created_at DESC);
