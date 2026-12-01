@@ -1,8 +1,7 @@
-"""Static inventory of source-bot calculation tracing coverage.
+"""Static inventory of source-bot calculation trace coverage.
 
-This tool deliberately distinguishes function-boundary/output traces from
-intermediate-formula traces. It never labels a calculation fully audited merely
-because a caller records its final return value.
+The inventory is conservative: boundary tracing is not confused with
+intermediate formula tracing, and aggregate helpers are identified explicitly.
 """
 from __future__ import annotations
 
@@ -23,7 +22,17 @@ CALCULATION_PREFIXES = (
     "get_market_data", "get_batch_market_data", "get_candle_at_time",
 )
 
-TRACE_CALL_NAMES = {"record_stage", "trace_step", "timed_stage", "trace_function"}
+TRACE_CALL_NAMES = {"record_stage", "trace_step", "timed_stage", "trace_function",
+                    "_guardian_formula_trace"}
+
+# These small helpers are intentionally captured in their bounded aggregation
+# stage to avoid hundreds/thousands of extra events per scan.
+AGGREGATED_HELPERS = {
+    "_feature_distance": "_rank_by_similarity",
+    "_recency_weight": "_recency_weighted_statistics",
+    "_similarity_weight": "_recency_weighted_statistics",
+    "_normalise_feature": "build_setup_features",
+}
 
 
 def _function_nodes(tree: ast.AST) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
@@ -46,40 +55,65 @@ def _calls(node: ast.AST) -> set[str]:
     return names
 
 
+def _decorators(node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    names = set()
+    for decorator in node.decorator_list:
+        if isinstance(decorator, ast.Call):
+            if isinstance(decorator.func, ast.Name):
+                names.add(decorator.func.id)
+            elif isinstance(decorator.func, ast.Attribute):
+                names.add(decorator.func.attr)
+        elif isinstance(decorator, ast.Name):
+            names.add(decorator.id)
+    return names
+
+
 def audit_source(source: str) -> dict[str, Any]:
     """Return a conservative, machine-readable calculation trace inventory."""
     tree = ast.parse(source)
     functions = _function_nodes(tree)
-    trace_calls = {
-        name for name, node in functions.items()
-        if _calls(node) & TRACE_CALL_NAMES
-    }
     inventory = []
     for name, node in sorted(functions.items(), key=lambda item: item[1].lineno):
         if not name.startswith(CALCULATION_PREFIXES):
             continue
-        direct_trace = bool(_calls(node) & TRACE_CALL_NAMES)
-        # A trace in a caller is not proof that internal formula steps are traced.
+        calls = _calls(node)
+        decorators = _decorators(node)
+        formula_trace = "_guardian_formula_trace" in calls
+        boundary_trace = bool(calls & TRACE_CALL_NAMES) or "trace_function" in decorators
+        if formula_trace:
+            level = "FORMULA_STEPS_PARTIAL"
+        elif name in AGGREGATED_HELPERS:
+            level = "AGGREGATED_IN_CALLER"
+        elif boundary_trace:
+            level = "BOUNDARY_ONLY"
+        else:
+            level = "NOT_INSTRUMENTED"
         inventory.append({
             "function": name,
             "line": node.lineno,
-            "trace_level": "BOUNDARY_ONLY" if direct_trace else "NOT_INSTRUMENTED",
-            "direct_trace_call": direct_trace,
+            "trace_level": level,
+            "direct_trace_call": bool(calls & TRACE_CALL_NAMES),
+            "decorated_boundary_trace": "trace_function" in decorators,
             "intermediate_formula_capture": False,
+            "aggregation_owner": AGGREGATED_HELPERS.get(name),
         })
     counts = {
         "calculation_functions": len(inventory),
+        "formula_steps_partial": sum(x["trace_level"] == "FORMULA_STEPS_PARTIAL" for x in inventory),
+        "aggregated_in_caller": sum(x["trace_level"] == "AGGREGATED_IN_CALLER" for x in inventory),
         "boundary_only": sum(x["trace_level"] == "BOUNDARY_ONLY" for x in inventory),
         "not_instrumented": sum(x["trace_level"] == "NOT_INSTRUMENTED" for x in inventory),
         "full_intermediate_capture": 0,
     }
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "audit_status": "INCOMPLETE" if inventory else "NO_CALCULATION_FUNCTIONS_FOUND",
         "counts": counts,
         "functions": inventory,
         "notes": [
-            "Output traces emitted by a caller do not expose hidden intermediate formula values.",
+            "FORMULA_STEPS_PARTIAL means selected intermediate calculations and gates are recorded, not every assignment.",
+            "AGGREGATED_IN_CALLER means per-item calculations are captured in bounded batches by the named caller.",
+            "BOUNDARY_ONLY records inputs and return values, not internal formula steps.",
             "No function is classified as fully captured by this static audit.",
             "This is a source inventory, not proof that runtime trace events were delivered.",
         ],
@@ -100,7 +134,8 @@ def main() -> None:
     print(json.dumps(report["counts"], indent=2))
     print("Status:", report["audit_status"])
     for item in report["functions"]:
-        print(f'{item["trace_level"]:18} {item["function"]} (line {item["line"]})')
+        owner = f' [aggregated by {item["aggregation_owner"]}]' if item["aggregation_owner"] else ""
+        print(f'{item["trace_level"]:24} {item["function"]} (line {item["line"]}){owner}')
     print("No function is marked as fully audited by this inventory.")
 
 
