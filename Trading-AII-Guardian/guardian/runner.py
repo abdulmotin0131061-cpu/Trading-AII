@@ -13,7 +13,8 @@ from .llm_analysis import analyze_issue_with_llm
 from .reports import build_daily_report, send_daily_report
 from .code_monitor import check_source_changes
 from .config import settings
-from .audit_store import get_issue, record_issue_system_escalation, set_runtime_state, create_improvement_proposal
+from .audit_store import (get_issue, record_issue_system_escalation, set_runtime_state,
+                          get_runtime_state, create_improvement_proposal)
 from .issue_commands import process_telegram_commands
 from .issue_tracker import has_new_evidence_since_user_action
 from .health import check_health, health_findings
@@ -46,6 +47,11 @@ def run_once():
     now_monotonic = time.monotonic()
     # Persist an explicit worker heartbeat for the independent watchdog.
     set_runtime_state("worker_heartbeat_at", datetime.now(timezone.utc).isoformat())
+    mode = get_runtime_state("guardian_mode", "observer").lower()
+    if mode not in {"observer", "investigator", "improvement"}:
+        logger.warning("Unknown Guardian mode %r; falling back to observer", mode)
+        mode = "observer"
+        set_runtime_state("guardian_mode", mode)
     findings = []
     if now_monotonic - _last_health_poll_monotonic >= 300:
         _last_health_poll_monotonic = now_monotonic
@@ -93,10 +99,12 @@ def run_once():
         issue_status = current_issue["status"]
         severity = str(current_issue["severity"]).lower()
         investigation = (
-            investigate_issue(finding, events) if severity in {"warning", "critical"} else None
+            investigate_issue(finding, events)
+            if mode in {"investigator", "improvement"} and severity in {"warning", "critical"}
+            else None
         )
         proposal_id = None
-        if investigation:
+        if mode == "improvement" and investigation:
             proposal = build_improvement_proposal(finding, issue_id, investigation)
             if proposal:
                 proposal_id = create_improvement_proposal(proposal)
@@ -129,7 +137,10 @@ def run_once():
                     "\n\nImprovement proposal saved: " + proposal_id
                     + "\nApprove isolated testing only with: /approve-test " + proposal_id
                 )
-            ai_hypotheses = analyze_issue_with_llm(finding)
+            ai_hypotheses = (
+                analyze_issue_with_llm(finding)
+                if mode in {"investigator", "improvement"} else None
+            )
             if ai_hypotheses:
                 diagnosis += "\n\nOptional AI hypotheses (not confirmed root cause):\n" + ai_hypotheses
             delivered = send_telegram(diagnosis + f"\nIssue ID: {issue_id}")
