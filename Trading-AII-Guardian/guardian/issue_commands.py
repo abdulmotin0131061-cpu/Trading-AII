@@ -1,0 +1,282 @@
+"""Human-in-the-loop issue controls over the private Guardian Telegram chat."""
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from .audit_store import (
+    get_issue, get_runtime_state, recent_issues, update_issue_status, set_runtime_state,
+    recent_improvement_proposals, get_improvement_proposal,
+    update_improvement_proposal_status, recent_purpose_inventories,
+    get_trace_event_page,
+)
+from .notifications import configured_chat_id, poll_telegram_updates, send_telegram
+from .health import check_health
+from .backtest import run_source_walk_forward
+
+ISSUE_ID = re.compile(r"^guardian-[0-9a-f]{24}$")
+PROPOSAL_ID = re.compile(r"^guardian-proposal-[0-9a-f]{12}$")
+TRACE_ID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def _reply_for_command(text: str) -> str | None:
+    parts = text.strip().split(maxsplit=2)
+    command = parts[0].split("@", 1)[0].lower() if parts else ""
+    if command in {"/help", "/start"}:
+        return (
+            "Trading-AII Guardian commands:\n"
+            "/issues — recent open issues\n"
+            "/ack guardian-<24hex> [note] — acknowledge; suppress ordinary repeats\n"
+            "/ignore guardian-<24hex> [note] — suppress unless critical risk\n"
+            "/fixed guardian-<24hex> [note] — you report a fix; Guardian has NOT verified it\n"
+            "/reopen guardian-<24hex> [note] — ask Guardian to investigate again\n"
+            "/proposals — show saved improvement proposals\n"
+            "/approve-test guardian-proposal-<12hex> — approve isolated testing only\n"
+            "/reject-proposal guardian-proposal-<12hex> — reject the proposal\n"
+            "/mode — show current mode\n"
+            "/mode observer|investigator|improvement — change Guardian operating mode\n"
+            "/health — Guardian database, trace-writer and system health summary\n"
+            "/purpose [function_name] — source function purpose and runtime-observation map\n"
+            "/validate SYMBOL BUY|SELL TIMEFRAME — read-only ML walk-forward evaluation\n"
+            "/trace TRACE_ID [page] — inspect calculation events for a signal"
+        )
+    if command == "/trace":
+        if len(parts) < 2 or not TRACE_ID.fullmatch(parts[1]):
+            return "ব্যবহার: /trace <UUID> [page] — signal message-এর Guardian Trace ID দিন।"
+        try:
+            page = int(parts[2]) if len(parts) > 2 else 1
+            total, events = get_trace_event_page(parts[1], page=page, page_size=2)
+        except (ValueError, TypeError):
+            return "Trace ID অথবা page number সঠিক নয়।"
+        except Exception as exc:
+            return f"Trace পড়া যায়নি ({type(exc).__name__}). Guardian database health পরীক্ষা করুন।"
+        if total == 0:
+            return "এই Trace ID-তে কোনো calculation event পাওয়া যায়নি।"
+        pages = (total + 1) // 2
+        if not events:
+            return f"এই Trace-এর page {page} নেই। মোট page: {pages}."
+        lines = [f"Trace {parts[1]} | Events: {total} | Page {page}/{pages}"]
+        for index, event in enumerate(events, start=(page - 1) * 2 + 1):
+            occurred = event.get("occurred_at")
+            if hasattr(occurred, "isoformat"):
+                occurred = occurred.isoformat()
+            lines.append(
+                f"\n#{index} {occurred} | {event.get('component')}/{event.get('operation')} "
+                f"[{event.get('status')}] | {event.get('duration_ms')} ms"
+            )
+            payload = event.get("payload") or {}
+            for key in ("inputs", "parameters", "intermediates", "outputs", "decision", "data_quality"):
+                if key in payload:
+                    value = json.dumps(payload[key], ensure_ascii=False, default=str, separators=(",", ":"))
+                    if len(value) > 220:
+                        value = value[:217] + "..."
+                    lines.append(f"{key}: {value}")
+        if page < pages:
+            lines.append(f"Next page: /trace {parts[1]} {page + 1}")
+        lines.append("Trace values are bounded/redacted summaries; check completeness markers before treating them as full calculation capture.")
+        return "\n".join(lines)
+    if command == "/validate":
+        args = text.strip().split()
+        if len(args) != 4:
+            return "ব্যবহার: /validate EUR/USD BUY 1min — এটি শুধু read-only historical ML validation চালায়; live strategy বা trade বদলায় না।"
+        symbol, side, timeframe = args[1], args[2].upper(), args[3]
+        if side not in {"BUY", "SELL"}:
+            return "Side অবশ্যই BUY অথবা SELL হতে হবে।"
+        try:
+            report = run_source_walk_forward(symbol, side, timeframe)
+        except Exception as exc:
+            return (
+                "Read-only validation চালানো যায়নি। "
+                f"কারণ: {type(exc).__name__}. "
+                "TRADING_AII_READONLY_DATABASE_URL এবং Guardian database configuration যাচাই করুন।"
+            )
+        metrics = report.get("pooled_out_of_sample_metrics") or {}
+        return (
+            f"Walk-forward validation: {report.get('status')}\n"
+            f"Market: {report.get('symbol')} | {report.get('side')} | {report.get('timeframe')}\n"
+            f"Usable samples: {report.get('usable_samples', 0)} | "
+            f"Rejected rows: {report.get('rejected_rows', 0)} | "
+            f"Folds: {report.get('fold_count', 0)}\n"
+            f"OOS accuracy: {metrics.get('accuracy_percent', 'Unavailable')}% | "
+            f"Majority baseline: {metrics.get('majority_baseline_accuracy_percent', 'Unavailable')}%\n"
+            f"Brier score: {metrics.get('brier_score', 'Unavailable')} | "
+            f"Log loss: {metrics.get('log_loss', 'Unavailable')}\n"
+            f"Persistence: {report.get('persistence_status', 'Unavailable')}\n"
+            "এটি stored ML feature/outcome mapping পরীক্ষা করে, full strategy backtest নয় এবং লাভের নিশ্চয়তা নয়।"
+        )
+    if command == "/purpose":
+        inventories = recent_purpose_inventories(10)
+        if not inventories:
+            return "Guardian-এর purpose inventory এখনো তৈরি হয়নি। GitHub source monitoring configure আছে কি না দেখুন।"
+        query = parts[1].strip() if len(parts) > 1 else ""
+        if query:
+            matches = []
+            for stored in inventories:
+                inventory = stored.get("inventory") or {}
+                for item in inventory.get("functions", []):
+                    if query.lower() in {
+                        str(item.get("qualified_name", "")).lower(),
+                        str(item.get("function", "")).lower(),
+                    }:
+                        matches.append((stored, item))
+            if not matches:
+                return f"এই function Guardian purpose map-এ পাওয়া যায়নি: {query}"
+            if len(matches) > 1:
+                names = sorted({item.get("qualified_name", item.get("function")) for _, item in matches})
+                return "একাধিক match পাওয়া গেছে। সঠিক qualified name ব্যবহার করুন:\n" + "\n".join(names[:15])
+            stored, item = matches[0]
+            return (
+                f"Function: {item.get('qualified_name')}\n"
+                f"Purpose: {item.get('purpose_summary')}\n"
+                f"Category: {item.get('purpose_category')} "
+                f"({item.get('purpose_confidence')})\n"
+                f"Runtime: {item.get('runtime_observation')} | "
+                f"Events: {item.get('runtime_event_count_in_supplied_window', 0)}\n"
+                f"Static callers: {item.get('static_callers', 0)}\n"
+                f"Calls: {', '.join(item.get('calls', [])[:12])}\n"
+                f"Source: {stored.get('source_path')} @ {str(stored.get('commit_sha', ''))[:12]}"
+            )
+        stored = inventories[0]
+        inventory = stored.get("inventory") or {}
+        functions = inventory.get("functions", [])
+        observed = sum(item.get("runtime_observation") == "OBSERVED" for item in functions)
+        unseen = sum(item.get("runtime_observation") == "NOT_SEEN_IN_WINDOW" for item in functions)
+        ambiguous = sum(item.get("runtime_observation") == "AMBIGUOUS_RUNTIME_MATCH" for item in functions)
+        lines = [
+            f"Purpose map: {stored.get('source_path')} @ {str(stored.get('commit_sha', ''))[:12]}",
+            f"Functions: {inventory.get('function_count', len(functions))} | "
+            f"Dependencies: {inventory.get('dependency_edge_count', 0)}",
+            f"Runtime observed: {observed} | Not seen in window: {unseen} | Ambiguous: {ambiguous}",
+            "Purpose labels are heuristic, not proof. /purpose function_name for details.",
+        ]
+        for item in functions[:12]:
+            lines.append(
+                f"- {item.get('qualified_name')}: {item.get('purpose_category')} | "
+                f"{item.get('runtime_observation')}"
+            )
+        return "\n".join(lines)
+    if command == "/health":
+        report = check_health()
+        checks = report.get("checks") or {}
+        lines = [f"Guardian Health: {str(report.get('status', 'unknown')).upper()}"]
+        for name, check in checks.items():
+            status = str(check.get("status", "unknown")).upper()
+            details = []
+            for key in ("queue_size", "queue_capacity", "age_seconds",
+                        "disk_free_percent", "system_memory_available_percent",
+                        "error_events_last_hour", "events_last_hour"):
+                if key in check:
+                    details.append(f"{key}={check[key]}")
+            suffix = " | " + ", ".join(details) if details else ""
+            lines.append(f"- {name}: {status}{suffix}")
+        lines.append("Health checks are observations, not proof of successful trading or signal profitability.")
+        return "\n".join(lines)
+    if command == "/mode":
+        modes = {"observer", "investigator", "improvement"}
+        current = get_runtime_state("guardian_mode", "observer").lower()
+        if len(parts) == 1:
+            return (
+                f"Guardian mode: {current}.\n"
+                "observer = read-only monitoring and alerts\n"
+                "investigator = evidence-linked investigation\n"
+                "improvement = investigation plus saved improvement proposals\n"
+                "No mode can edit live code, change strategy or execute trades."
+            )
+        requested = parts[1].lower()
+        if requested not in modes:
+            return "Mode সঠিক নয়। ব্যবহার করুন: /mode observer, /mode investigator, অথবা /mode improvement"
+        set_runtime_state("guardian_mode", requested)
+        return (
+            f"Guardian mode changed to {requested}. "
+            "এই mode live code/strategy পরিবর্তন বা trade execution অনুমোদন করে না."
+        )
+    if command == "/proposals":
+        items = recent_improvement_proposals(30)
+        if not items:
+            return "Guardian: এখনো কোনো Improvement Proposal নেই।"
+        return "Guardian improvement proposals:\n" + "\n".join(
+            f"{x['status']} | {x['risk_level']} | {x['proposal_id']} | {x['title']}"
+            for x in items[:10]
+        )
+    if command == "/issues":
+        items = [x for x in recent_issues(50)
+                 if x["status"] in {"open", "investigating", "acknowledged", "user_reported_fixed"}][:8]
+        if not items:
+            return "Guardian: বর্তমানে কোনো Pending/Acknowledged issue পাওয়া যায়নি।"
+        return "Guardian recent issues:\n" + "\n".join(
+            f"{x['severity'].upper()} | {x['status']} | {x['issue_id']} | {x['title']}"
+            for x in items
+        )
+    if command in {"/approve-test", "/reject-proposal"}:
+        if len(parts) < 2 or not PROPOSAL_ID.fullmatch(parts[1]):
+            return "Proposal ID সঠিক নয়। /proposals দিয়ে ID দেখুন।"
+        proposal_id = parts[1]
+        proposal = get_improvement_proposal(proposal_id)
+        if not proposal:
+            return f"Proposal পাওয়া যায়নি: {proposal_id}"
+        status = "approved_for_testing" if command == "/approve-test" else "rejected"
+        try:
+            update_improvement_proposal_status(proposal_id, status, parts[2] if len(parts) > 2 else None)
+        except ValueError as exc:
+            return f"এই Proposal transition অনুমোদিত নয়: {exc}"
+        if status == "approved_for_testing":
+            return (
+                f"{proposal_id} — isolated testing-এর approval সংরক্ষিত হয়েছে। "
+                "কিন্তু automated patch/test runner এখনো তৈরি হয়নি, তাই এখনো কোনো test চালানো হয়নি। "
+                "এটি Live Code/Strategy পরিবর্তন বা Deployment-এর অনুমতি নয়।"
+            )
+        return f"{proposal_id} — proposal rejected; কোনো code পরিবর্তন করা হয়নি।"
+    if command not in {"/ack", "/ignore", "/fixed", "/reopen"}:
+        return None
+    if len(parts) < 2 or not ISSUE_ID.fullmatch(parts[1]):
+        return "Issue ID সঠিক নয়। /issues দিয়ে ID দেখুন।"
+    issue_id = parts[1]
+    note = parts[2] if len(parts) > 2 else None
+    issue = get_issue(issue_id)
+    if not issue:
+        return f"এই Issue ID Guardian Database-এ পাওয়া যায়নি: {issue_id}"
+    status = {
+        "/ack": "acknowledged",
+        "/ignore": "ignored",
+        "/fixed": "user_reported_fixed",
+        "/reopen": "open",
+    }[command]
+    update_issue_status(issue_id, status, note)
+    if status == "user_reported_fixed":
+        return (
+            f"{issue_id} — তুমি জানিয়েছ সমস্যাটি ঠিক করেছ। "
+            "Guardian এখনো স্বাধীনভাবে Test করে Resolved নিশ্চিত করেনি; "
+            "পর্যবেক্ষণ ও Verification বাকি।"
+        )
+    if status == "acknowledged":
+        return f"{issue_id} acknowledged. সাধারণ পুনরাবৃত্ত Alert বন্ধ থাকবে; নতুন Critical Evidence এলে জানানো হবে।"
+    if status == "ignored":
+        return f"{issue_id} ignored. সাধারণ Alert বন্ধ থাকবে; Critical Risk হলে Guardian আবার জানাবে।"
+    return f"{issue_id} আবার Open করা হয়েছে। নতুন Evidence দিয়ে তদন্ত চলবে।"
+
+
+def process_telegram_commands() -> int:
+    """Process commands only from the configured chat and persist update offset."""
+    allowed_chat = configured_chat_id()
+    if not allowed_chat:
+        return 0
+    try:
+        offset = int(get_runtime_state("telegram_update_offset", "0"))
+    except ValueError:
+        offset = 0
+    updates = poll_telegram_updates(offset)
+    processed = 0
+    for update in updates:
+        update_id = update.get("update_id")
+        message = update.get("message") or {}
+        chat_id = str((message.get("chat") or {}).get("id", ""))
+        text = message.get("text") or ""
+        if chat_id == allowed_chat and text.startswith("/"):
+            reply = _reply_for_command(text)
+            if reply:
+                send_telegram(reply)
+        if isinstance(update_id, int):
+            set_runtime_state("telegram_update_offset", str(update_id + 1))
+        processed += 1
+    return processed

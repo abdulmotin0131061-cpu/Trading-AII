@@ -1,0 +1,214 @@
+import ast
+import unittest
+from pathlib import Path
+
+from guardian.source_audit import audit_source, validate_trace_coverage
+
+
+class SourceAuditTests(unittest.TestCase):
+    def test_boundary_trace_is_not_called_full_capture(self):
+        source = """
+def indicator_rsi(values):
+    intermediate = sum(values)
+    return intermediate
+
+def calculate_indicators(values):
+    result = indicator_rsi(values)
+    record_stage(trace_id='x', component='indicator.rsi', outputs={'rsi': result})
+    return result
+"""
+        report = audit_source(source)
+        rsi = next(x for x in report["functions"] if x["function"] == "indicator_rsi")
+        self.assertEqual(rsi["trace_level"], "NOT_INSTRUMENTED")
+        self.assertFalse(rsi["intermediate_formula_capture"])
+        self.assertEqual(report["counts"]["full_intermediate_capture"], 0)
+
+    def test_direct_trace_is_only_boundary_level(self):
+        source = """
+def _fit_logistic_regression(x, y):
+    record_stage(trace_id='x', component='ml', outputs={'ok': True})
+    return 1
+"""
+        report = audit_source(source)
+        item = report["functions"][0]
+        self.assertEqual(item["trace_level"], "BOUNDARY_ONLY")
+        self.assertFalse(item["intermediate_formula_capture"])
+
+    def test_formula_trace_is_reported_as_partial_not_complete(self):
+        source = """
+def indicator_rsi(values):
+    deltas = values.diff()
+    record = deltas.mean()
+    _guardian_formula_trace('indicator.rsi', 'delta_mean', intermediates={'deltas': deltas})
+    return record
+"""
+        report = audit_source(source)
+        item = report["functions"][0]
+        self.assertEqual(item["trace_level"], "FORMULA_STEPS_PARTIAL")
+        self.assertFalse(item["intermediate_formula_capture"])
+
+    def test_trace_decorator_is_detected(self):
+        source = """
+@trace_function('indicator.ema')
+def indicator_ema(values):
+    return values[-1]
+"""
+        report = audit_source(source)
+        self.assertEqual(report["functions"][0]["trace_level"], "BOUNDARY_ONLY")
+
+    def test_coverage_policy_rejects_new_uninstrumented_calculations(self):
+        report = audit_source("""
+def indicator_new(values):
+    return sum(values)
+""")
+        violations = validate_trace_coverage(report, fail_on_uninstrumented=True)
+        self.assertEqual(len(violations), 1)
+        self.assertIn("indicator_new", violations[0])
+
+    def test_coverage_policy_allows_explicit_partial_trace_without_claiming_complete(self):
+        report = audit_source("""
+def indicator_new(values):
+    _guardian_formula_trace('indicator.new', 'sum', intermediates={'n': len(values)})
+    return sum(values)
+""")
+        self.assertEqual(validate_trace_coverage(report, fail_on_uninstrumented=True), [])
+        self.assertEqual(report["counts"]["full_intermediate_capture"], 0)
+
+    def test_indicator_pipeline_labels_adx_sma_market_regime_explicitly(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        node = next(
+            item for item in ast.walk(tree)
+            if isinstance(item, ast.FunctionDef) and item.name == "calculate_indicators"
+        )
+        function_source = ast.get_source_segment(source, node)
+        for required in (
+            "market_regime.classification", "weak_trend_below", "strong_trend_at_or_above",
+            "TRENDING_BULLISH", "TRENDING_BEARISH", "RANGING_OR_WEAK_TREND",
+            "TRANSITIONAL", "UNKNOWN",
+        ):
+            self.assertIn(required, function_source)
+
+    def test_outcome_trace_is_emitted_only_after_source_trade_commit(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        node = next(
+            item for item in ast.walk(tree)
+            if isinstance(item, ast.FunctionDef) and item.name == "check_result"
+        )
+        function_source = ast.get_source_segment(source, node)
+        commit_gate = function_source.index("if not complete_trade_and_learn")
+        outcome_event = function_source.index('component="outcome.verification"')
+        self.assertLess(commit_gate, outcome_event)
+        self.assertIn('"source_trade_commit_succeeded": True', function_source)
+
+    def test_live_http_request_records_success_and_retry_failure_evidence(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        node = next(
+            item for item in ast.walk(tree)
+            if isinstance(item, ast.FunctionDef) and item.name == "_request_json"
+        )
+        function_source = ast.get_source_segment(source, node)
+        self.assertIn("provider_http_request_success", function_source)
+        self.assertIn("provider_http_request_failed", function_source)
+        self.assertIn("attempt_count", function_source)
+        self.assertIn("retry_reasons", function_source)
+        self.assertNotIn('"api_key": api_key', function_source)
+
+    def test_indicator_pipeline_traces_volume_column_presence_and_quality(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        node = next(
+            item for item in ast.walk(tree)
+            if isinstance(item, ast.FunctionDef) and item.name == "calculate_indicators"
+        )
+        function_source = ast.get_source_segment(source, node)
+        for required in (
+            "volume_column_validation", "volume_column_present",
+            "invalid_volume_count", "negative_volume_count", "volume_available",
+        ):
+            self.assertIn(required, function_source)
+
+    def test_live_volume_vwap_and_atr_trace_input_quality(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        by_name = {
+            item.name: ast.get_source_segment(source, item)
+            for item in ast.walk(tree)
+            if isinstance(item, ast.FunctionDef)
+        }
+        for function_name in ("indicator_volume", "indicator_vwap"):
+            self.assertIn("invalid_volume_count", by_name[function_name])
+            self.assertIn("negative_volume_count", by_name[function_name])
+            self.assertIn("volume_input_sanitization", by_name[function_name])
+        self.assertIn("invalid_ohlc_rows", by_name["_atr_series"])
+        self.assertIn("atr_warmup_or_invalid_count", by_name["_atr_series"])
+
+    def test_live_adx_trace_records_smoothing_and_zero_denominator_branches(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        node = next(
+            item for item in ast.walk(tree)
+            if isinstance(item, ast.FunctionDef) and item.name == "_wilder_adx_components"
+        )
+        function_source = ast.get_source_segment(source, node)
+        for required in (
+            "initial_wilder_smoothing_sums",
+            "zero_atr_skips",
+            "zero_directional_total",
+            "adx_initial_mean",
+            "adx_smoothing_updates",
+            "valid_dx_count",
+        ):
+            self.assertIn(required, function_source)
+
+    def test_market_data_request_helpers_have_explicit_formula_evidence(self):
+        source = """
+def get_market_data(symbol, api_key, outputsize=100):
+    if not api_key:
+        _guardian_formula_trace('market_data.single_request', 'missing_api_key_gate')
+        return None
+    data = _request_json(_api_url(symbol, api_key), 10)
+    values = _extract_values(data, symbol)
+    _guardian_formula_trace('market_data.single_request', 'provider_request_and_extraction',
+                            outputs={'candle_count': len(values) if values else 0})
+    return values
+
+def get_market_data_window(symbol, api_key, start_dt, end_dt):
+    data = _request_json(_api_url(symbol, api_key, start_dt, end_dt), 10)
+    values = _extract_values(data, symbol)
+    _guardian_formula_trace('market_data.window_request', 'provider_window_request_and_extraction')
+    return values
+
+def get_batch_market_data(symbols_list, api_key, outputsize=100):
+    data = _request_json('safe-url', 10)
+    result = {symbol: _extract_values(data, symbol) for symbol in symbols_list}
+    _guardian_formula_trace('market_data.batch_request', 'batch_symbol_extraction_summary',
+                            outputs={'successful_symbol_count': len(result)})
+    return result
+"""
+        report = audit_source(source)
+        self.assertEqual(report["counts"]["formula_steps_partial"], 3)
+        self.assertEqual(report["counts"]["boundary_only"], 0)
+        self.assertEqual(report["counts"]["full_intermediate_capture"], 0)
+
+    def test_aggregated_helpers_are_identified(self):
+        source = """
+def _recency_weight(age_days):
+    return 0.5 ** age_days
+"""
+        report = audit_source(source)
+        item = report["functions"][0]
+        self.assertEqual(item["trace_level"], "AGGREGATED_IN_CALLER")
+        self.assertEqual(item["aggregation_owner"], "_recency_weighted_statistics")
+
+
+if __name__ == "__main__":
+    unittest.main()

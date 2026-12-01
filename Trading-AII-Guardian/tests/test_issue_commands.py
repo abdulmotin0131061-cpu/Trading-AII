@@ -1,0 +1,182 @@
+import unittest
+from unittest.mock import patch
+
+from guardian import issue_commands
+from guardian.issue_tracker import has_new_evidence_since_user_action
+from guardian import runner
+
+
+ISSUE = "guardian-" + "a" * 24
+
+
+class IssueCommandTests(unittest.TestCase):
+    def test_validate_command_runs_read_only_walk_forward_and_reports_limits(self):
+        report = {
+            "status": "COMPLETED_OUT_OF_SAMPLE_EVALUATION",
+            "symbol": "EUR/USD", "side": "BUY", "timeframe": "1min",
+            "usable_samples": 100, "rejected_rows": 2, "fold_count": 3,
+            "pooled_out_of_sample_metrics": {
+                "accuracy_percent": 61.0, "majority_baseline_accuracy_percent": 54.0,
+                "brier_score": 0.22, "log_loss": 0.61,
+            },
+            "persistence_status": "SAVED_TO_GUARDIAN_DATABASE",
+        }
+        with patch.object(issue_commands, "run_source_walk_forward", return_value=report) as run:
+            reply = issue_commands._reply_for_command("/validate EUR/USD BUY 1min")
+        run.assert_called_once_with("EUR/USD", "BUY", "1min")
+        self.assertIn("OOS accuracy: 61.0%", reply)
+        self.assertIn("Majority baseline: 54.0%", reply)
+        self.assertIn("full strategy backtest নয়", reply)
+
+    def test_validate_command_requires_symbol_side_and_timeframe(self):
+        with patch.object(issue_commands, "run_source_walk_forward") as run:
+            reply = issue_commands._reply_for_command("/validate EUR/USD BUY")
+        run.assert_not_called()
+        self.assertIn("ব্যবহার:", reply)
+
+    def test_validate_command_hides_database_exception_details(self):
+        with patch.object(issue_commands, "run_source_walk_forward",
+                          side_effect=RuntimeError("private connection URL")):
+            reply = issue_commands._reply_for_command("/validate EUR/USD BUY 1min")
+        self.assertIn("RuntimeError", reply)
+        self.assertNotIn("private connection URL", reply)
+
+    def test_purpose_command_summarizes_runtime_inventory(self):
+        stored = {
+            "source_path": "main.py", "commit_sha": "1234567890abcdef",
+            "inventory": {
+                "function_count": 2, "dependency_edge_count": 1,
+                "functions": [
+                    {"qualified_name": "get_prices", "function": "get_prices",
+                     "purpose_category": "data_access", "runtime_observation": "OBSERVED"},
+                    {"qualified_name": "indicator_rsi", "function": "indicator_rsi",
+                     "purpose_category": "indicator_calculation", "runtime_observation": "NOT_SEEN_IN_WINDOW"},
+                ],
+            },
+        }
+        with patch.object(issue_commands, "recent_purpose_inventories", return_value=[stored]):
+            reply = issue_commands._reply_for_command("/purpose")
+        self.assertIn("Functions: 2", reply)
+        self.assertIn("Runtime observed: 1", reply)
+        self.assertIn("get_prices", reply)
+
+    def test_purpose_command_returns_specific_function_details(self):
+        stored = {
+            "source_path": "main.py", "commit_sha": "1234567890abcdef",
+            "inventory": {
+                "functions": [{
+                    "qualified_name": "indicator_rsi", "function": "indicator_rsi",
+                    "purpose_summary": "Calculate RSI from candle closes",
+                    "purpose_category": "indicator_calculation",
+                    "purpose_confidence": "NAME_HEURISTIC",
+                    "runtime_observation": "OBSERVED",
+                    "runtime_event_count_in_supplied_window": 42,
+                    "static_callers": 1, "calls": ["_wilder_rsi_series"],
+                }],
+            },
+        }
+        with patch.object(issue_commands, "recent_purpose_inventories", return_value=[stored]):
+            reply = issue_commands._reply_for_command("/purpose indicator_rsi")
+        self.assertIn("Calculate RSI", reply)
+        self.assertIn("Events: 42", reply)
+        self.assertIn("_wilder_rsi_series", reply)
+
+    def test_health_command_summarizes_checks_without_claiming_profitability(self):
+        report = {
+            "status": "degraded",
+            "checks": {
+                "audit_database": {"status": "ok"},
+                "trace_writer": {"status": "warning", "queue_size": 1900, "queue_capacity": 2000},
+            },
+        }
+        with patch.object(issue_commands, "check_health", return_value=report):
+            reply = issue_commands._reply_for_command("/health")
+        self.assertIn("Guardian Health: DEGRADED", reply)
+        self.assertIn("trace_writer: WARNING", reply)
+        self.assertIn("queue_size=1900", reply)
+        self.assertIn("not proof of successful trading", reply)
+
+    def test_acknowledgement_suppresses_ordinary_repeats(self):
+        issue = {"issue_id": ISSUE, "title": "Test issue"}
+        with patch.object(issue_commands, "get_issue", return_value=issue), \
+             patch.object(issue_commands, "update_issue_status") as status:
+            reply = issue_commands._reply_for_command(f"/ack {ISSUE} reviewed")
+        status.assert_called_once_with(ISSUE, "acknowledged", "reviewed")
+        self.assertIn("acknowledged", reply)
+
+    def test_fixed_is_not_claimed_as_independently_verified(self):
+        with patch.object(issue_commands, "get_issue", return_value={"issue_id": ISSUE}), \
+             patch.object(issue_commands, "update_issue_status") as status:
+            reply = issue_commands._reply_for_command(f"/fixed {ISSUE} patched")
+        status.assert_called_once_with(ISSUE, "user_reported_fixed", "patched")
+        self.assertIn("এখনো স্বাধীনভাবে Test", reply)
+
+    def test_newer_evidence_after_acknowledgement_can_be_escalated(self):
+        issue = {
+            "evidence": {"latest_event_at": "2026-12-01T05:00:00+00:00"},
+            "user_decisions": [{"at": "2026-12-01T04:00:00+00:00", "status": "acknowledged"}],
+        }
+        self.assertTrue(has_new_evidence_since_user_action(issue))
+
+    def test_old_evidence_after_acknowledgement_stays_quiet(self):
+        issue = {
+            "evidence": {"latest_event_at": "2026-12-01T03:00:00+00:00"},
+            "user_decisions": [{"at": "2026-12-01T04:00:00+00:00", "status": "ignored"}],
+        }
+        self.assertFalse(has_new_evidence_since_user_action(issue))
+
+    def test_mode_command_shows_safe_default_observer_mode(self):
+        with patch.object(issue_commands, "get_runtime_state", return_value="observer"):
+            reply = issue_commands._reply_for_command("/mode")
+        self.assertIn("Guardian mode: observer", reply)
+        self.assertIn("No mode can edit live code", reply)
+
+    def test_mode_command_persists_valid_mode(self):
+        with (
+            patch.object(issue_commands, "get_runtime_state", return_value="observer"),
+            patch.object(issue_commands, "set_runtime_state") as save,
+        ):
+            reply = issue_commands._reply_for_command("/mode improvement")
+        save.assert_called_once_with("guardian_mode", "improvement")
+        self.assertIn("improvement", reply)
+
+    def test_mode_command_rejects_unknown_mode(self):
+        with patch.object(issue_commands, "get_runtime_state", return_value="observer"), \
+             patch.object(issue_commands, "set_runtime_state") as save:
+            reply = issue_commands._reply_for_command("/mode auto-trade")
+        save.assert_not_called()
+        self.assertIn("Mode সঠিক নয়", reply)
+
+    def test_successful_repeat_alert_advances_evidence_baseline(self):
+        with patch.object(runner, "record_issue_system_escalation") as save:
+            runner._advance_escalation_baseline(ISSUE, "acknowledged", True)
+        save.assert_called_once()
+        self.assertEqual(save.call_args.args[0], ISSUE)
+
+    def test_failed_or_unacknowledged_alert_does_not_advance_baseline(self):
+        with patch.object(runner, "record_issue_system_escalation") as save:
+            runner._advance_escalation_baseline(ISSUE, "ignored", False)
+            runner._advance_escalation_baseline(ISSUE, "open", True)
+        save.assert_not_called()
+
+    def test_invalid_issue_id_is_rejected(self):
+        reply = issue_commands._reply_for_command("/ack guardian-not-an-id")
+        self.assertIn("সঠিক নয়", reply)
+
+    def test_only_configured_chat_can_change_issue_status(self):
+        updates = [{
+            "update_id": 17,
+            "message": {"chat": {"id": 123}, "text": f"/ack {ISSUE}"},
+        }]
+        with patch.object(issue_commands, "configured_chat_id", return_value="999"), \
+             patch.object(issue_commands, "get_runtime_state", return_value="0"), \
+             patch.object(issue_commands, "poll_telegram_updates", return_value=updates), \
+             patch.object(issue_commands, "set_runtime_state") as save, \
+             patch.object(issue_commands, "update_issue_status") as status:
+            issue_commands.process_telegram_commands()
+        status.assert_not_called()
+        save.assert_called_once_with("telegram_update_offset", "18")
+
+
+if __name__ == "__main__":
+    unittest.main()
