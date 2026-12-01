@@ -1,13 +1,13 @@
 """Static purpose and dependency inventory for Trading-AII source modules.
 
-This is a conservative AST inventory, not proof of semantic intent or runtime
-correctness. Runtime absence means "not observed in the supplied window", not
-"broken" or "unused".
+Qualified names preserve same-named methods and nested functions. Ambiguous
+simple-name references are reported rather than guessed. This is not proof of
+semantic intent or runtime correctness.
 """
 from __future__ import annotations
 
 import ast
-from collections import Counter
+from collections import Counter, defaultdict
 from typing import Any
 
 
@@ -45,69 +45,125 @@ def _purpose(name: str, doc: str) -> tuple[str, str]:
 def build_purpose_map(source: str, runtime_events: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     tree = ast.parse(source)
     functions: dict[str, dict[str, Any]] = {}
-    class_names = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef):
-            class_names.add(node.name)
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        name = node.name
-        doc = ast.get_docstring(node) or ""
-        calls = sorted(_called_names(node))
-        category, confidence = _purpose(name, doc)
-        functions[name] = {
-            "function": name,
-            "line_start": node.lineno,
-            "line_end": getattr(node, "end_lineno", node.lineno),
-            "docstring": doc[:500],
-            "arguments": [arg.arg for arg in node.args.args],
-            "async": isinstance(node, ast.AsyncFunctionDef),
-            "purpose_category": category,
-            "purpose_confidence": confidence,
-            "calls": calls,
-            "branch_count": sum(isinstance(x, (ast.If, ast.For, ast.While, ast.Try, ast.Match)) for x in ast.walk(node)),
-            "return_count": sum(isinstance(x, ast.Return) for x in ast.walk(node)),
-        }
+    class_names: set[str] = set()
 
-    local_names = set(functions)
+    class Collector(ast.NodeVisitor):
+        def __init__(self):
+            self.scope: list[str] = []
+
+        def visit_ClassDef(self, node: ast.ClassDef):
+            class_names.add(".".join(self.scope + [node.name]))
+            self.scope.append(node.name)
+            self.generic_visit(node)
+            self.scope.pop()
+
+        def visit_FunctionDef(self, node: ast.FunctionDef):
+            self._visit_function(node)
+
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef):
+            self._visit_function(node)
+
+        def _visit_function(self, node):
+            qualified = ".".join(self.scope + [node.name])
+            doc = ast.get_docstring(node) or ""
+            calls = sorted(_called_names(node))
+            category, confidence = _purpose(node.name, doc)
+            functions[qualified] = {
+                "function": node.name,
+                "qualified_name": qualified,
+                "scope": list(self.scope),
+                "line_start": node.lineno,
+                "line_end": getattr(node, "end_lineno", node.lineno),
+                "docstring": doc[:500],
+                "arguments": [arg.arg for arg in node.args.args],
+                "async": isinstance(node, ast.AsyncFunctionDef),
+                "purpose_category": category,
+                "purpose_confidence": confidence,
+                "calls": calls,
+                "branch_count": sum(
+                    isinstance(x, (ast.If, ast.For, ast.While, ast.Try, ast.Match))
+                    for x in ast.walk(node)
+                ),
+                "return_count": sum(isinstance(x, ast.Return) for x in ast.walk(node)),
+            }
+            self.scope.append(node.name)
+            self.generic_visit(node)
+            self.scope.pop()
+
+    Collector().visit(tree)
+
+    simple_index: dict[str, list[str]] = defaultdict(list)
+    for qualified, item in functions.items():
+        simple_index[item["function"]].append(qualified)
+
     callers: Counter[str] = Counter()
     edges = []
-    for name, item in functions.items():
+    ambiguous_calls = []
+    for qualified, item in functions.items():
         for callee in item["calls"]:
-            if callee in local_names and callee != name:
-                callers[callee] += 1
-                edges.append({"caller": name, "callee": callee})
+            candidates = sorted(simple_index.get(callee, []))
+            if len(candidates) == 1 and candidates[0] != qualified:
+                callers[candidates[0]] += 1
+                edges.append({
+                    "caller": qualified,
+                    "callee": candidates[0],
+                    "resolution": "UNIQUE_SIMPLE_NAME_MATCH",
+                })
+            elif len(candidates) > 1:
+                ambiguous_calls.append({
+                    "caller": qualified,
+                    "called_name": callee,
+                    "candidate_functions": candidates,
+                    "resolution": "AMBIGUOUS_NOT_GUESSED",
+                })
 
     observed: Counter[str] = Counter()
+    ambiguous_runtime: Counter[str] = Counter()
     for event in runtime_events or []:
         operation = str(event.get("operation") or "")
+        if operation in functions:
+            observed[operation] += 1
+            continue
         tail = operation.rsplit(".", 1)[-1]
-        if tail in local_names:
-            observed[tail] += 1
+        candidates = simple_index.get(tail, [])
+        if len(candidates) == 1:
+            observed[candidates[0]] += 1
+        elif len(candidates) > 1:
+            for candidate in candidates:
+                ambiguous_runtime[candidate] += 1
 
     inventory = []
-    for name, item in functions.items():
+    for qualified, item in functions.items():
         record = dict(item)
-        record["static_callers"] = callers[name]
-        record["runtime_event_count_in_supplied_window"] = observed[name]
-        record["runtime_observation"] = "OBSERVED" if observed[name] else "NOT_SEEN_IN_WINDOW"
+        record["static_callers"] = callers[qualified]
+        record["runtime_event_count_in_supplied_window"] = observed[qualified]
+        record["runtime_observation"] = (
+            "OBSERVED" if observed[qualified] else
+            "AMBIGUOUS_RUNTIME_MATCH" if ambiguous_runtime[qualified] else
+            "NOT_SEEN_IN_WINDOW"
+        )
         record["static_reference_status"] = (
-            "REFERENCED" if callers[name] else
-            ("POSSIBLE_ENTRYPOINT_OR_CALLBACK" if not name.startswith("_") else "NO_INTERNAL_CALLER_FOUND")
+            "REFERENCED" if callers[qualified] else
+            ("POSSIBLE_ENTRYPOINT_OR_CALLBACK"
+             if not item["function"].startswith("_") else "NO_INTERNAL_CALLER_FOUND")
         )
         inventory.append(record)
 
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "analysis_type": "STATIC_AST_PURPOSE_AND_DEPENDENCY_INVENTORY",
         "semantic_certainty": "HEURISTIC_NOT_PROOF",
         "function_count": len(inventory),
         "class_names": sorted(class_names),
         "dependency_edge_count": len(edges),
         "dependency_edges": edges,
-        "functions": sorted(inventory, key=lambda x: x["line_start"]),
+        "ambiguous_call_count": len(ambiguous_calls),
+        "ambiguous_calls": ambiguous_calls,
+        "functions": sorted(inventory, key=lambda x: (x["line_start"], x["qualified_name"])),
         "notes": [
             "Purpose labels are inferred from function names and docstrings; an AI/human review is needed to confirm intent.",
+            "Qualified names preserve same-named methods and nested functions.",
+            "Ambiguous simple-name call/runtime references are reported rather than guessed.",
             "NOT_SEEN_IN_WINDOW does not mean the function is defective; the relevant path may not have executed.",
             "NO_INTERNAL_CALLER_FOUND may indicate a callback, external entrypoint, dynamic reference, or dead code; inspect before removing.",
             "Static call edges do not prove runtime execution order.",
@@ -132,9 +188,10 @@ def main() -> None:
     print("Trading-AII purpose and dependency inventory")
     print("Functions:", report["function_count"])
     print("Dependency edges:", report["dependency_edge_count"])
+    print("Ambiguous call references:", report["ambiguous_call_count"])
     print("Certainty:", report["semantic_certainty"])
     for item in report["functions"]:
-        print(f'{item["line_start"]:5} {item["purpose_category"]:28} {item["function"]}')
+        print(f'{item["line_start"]:5} {item["purpose_category"]:28} {item["qualified_name"]}')
 
 
 if __name__ == "__main__":
