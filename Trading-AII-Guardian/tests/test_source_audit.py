@@ -32,6 +32,38 @@ def _fit_logistic_regression(x, y):
         self.assertEqual(item["trace_level"], "BOUNDARY_ONLY")
         self.assertFalse(item["intermediate_formula_capture"])
 
+    def test_formula_trace_is_reported_as_partial_not_complete(self):
+        source = """
+def indicator_rsi(values):
+    deltas = values.diff()
+    record = deltas.mean()
+    _guardian_formula_trace('indicator.rsi', 'delta_mean', intermediates={'deltas': deltas})
+    return record
+"""
+        report = audit_source(source)
+        item = report["functions"][0]
+        self.assertEqual(item["trace_level"], "FORMULA_STEPS_PARTIAL")
+        self.assertFalse(item["intermediate_formula_capture"])
+
+    def test_trace_decorator_is_detected(self):
+        source = """
+@trace_function('indicator.ema')
+def indicator_ema(values):
+    return values[-1]
+"""
+        report = audit_source(source)
+        self.assertEqual(report["functions"][0]["trace_level"], "BOUNDARY_ONLY")
+
+    def test_aggregated_helpers_are_identified(self):
+        source = """
+def _feature_distance(a, b):
+    return abs(a - b)
+"""
+        report = audit_source(source)
+        item = report["functions"][0]
+        self.assertEqual(item["trace_level"], "AGGREGATED_IN_CALLER")
+        self.assertEqual(item["aggregation_owner"], "_rank_by_similarity")
+
 
 if __name__ == "__main__":
     unittest.main()
