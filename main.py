@@ -44,13 +44,15 @@ _GUARDIAN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Tradin
 if _GUARDIAN_DIR not in sys.path:
     sys.path.insert(0, _GUARDIAN_DIR)
 try:
-    from guardian.bridge import new_signal_trace_id, record_stage, data_fingerprint, trace_function
+    from guardian.bridge import new_signal_trace_id, record_stage, data_fingerprint, trace_function, get_active_trace_id
     GUARDIAN_OBSERVER_AVAILABLE = True
 except Exception as _guardian_import_error:
     GUARDIAN_OBSERVER_AVAILABLE = False
     print(f"Guardian observer unavailable: {type(_guardian_import_error).__name__}")
     def trace_function(_component):
         return lambda _function: _function
+    def get_active_trace_id():
+        return None
 
 
 
@@ -529,6 +531,71 @@ def get_now():
 
 
 
+
+
+def _guardian_compact(value):
+    """Bounded numeric evidence: retain shape, range, endpoints and a fingerprint."""
+    try:
+        if isinstance(value, pd.DataFrame):
+            numeric = value.select_dtypes(include=[np.number])
+            return {
+                "type": "DataFrame", "rows": int(len(value)),
+                "columns": [str(x) for x in value.columns],
+                "numeric_min": _json_safe(numeric.min().to_dict()) if len(numeric.columns) else {},
+                "numeric_max": _json_safe(numeric.max().to_dict()) if len(numeric.columns) else {},
+                "tail": _json_safe(value.tail(5).to_dict(orient="records")),
+                "fingerprint": data_fingerprint(value),
+                "trace_completeness": "SUMMARY_WITH_FINGERPRINT",
+            }
+        if isinstance(value, pd.Series):
+            numeric = pd.to_numeric(value, errors="coerce")
+            return {
+                "type": "Series", "count": int(len(value)),
+                "min": _safe_float(numeric.min(), None),
+                "max": _safe_float(numeric.max(), None),
+                "head": _json_safe(value.head(3).tolist()),
+                "tail": _json_safe(value.tail(5).tolist()),
+                "fingerprint": data_fingerprint(value.to_frame()),
+                "trace_completeness": "SUMMARY_WITH_FINGERPRINT",
+            }
+        if isinstance(value, np.ndarray):
+            flat = value.reshape(-1)
+            return {
+                "type": "ndarray", "shape": list(value.shape), "dtype": str(value.dtype),
+                "count": int(value.size),
+                "head": _json_safe(flat[:5].tolist()), "tail": _json_safe(flat[-5:].tolist()),
+                "min": _safe_float(np.nanmin(value), None) if value.size else None,
+                "max": _safe_float(np.nanmax(value), None) if value.size else None,
+                "trace_completeness": "SUMMARY_WITH_FINGERPRINT",
+            }
+        return _json_safe(value)
+    except Exception as exc:
+        return {"trace_completeness": "INCOMPLETE", "summary_error": type(exc).__name__}
+
+
+def _guardian_formula_trace(component, operation, *, inputs=None, parameters=None,
+                            intermediates=None, outputs=None, decision=None,
+                            data_quality=None, status="ok"):
+    """Best-effort formula-step audit. It cannot alter the trading result."""
+    if not GUARDIAN_OBSERVER_AVAILABLE:
+        return
+    trace_id = get_active_trace_id()
+    if not trace_id:
+        return
+    try:
+        record_stage(
+            trace_id=trace_id, component=component, operation=operation,
+            inputs=_guardian_compact(inputs or {}),
+            parameters=_guardian_compact(parameters or {}),
+            intermediates=_guardian_compact(intermediates or {}),
+            outputs=_guardian_compact(outputs or {}),
+            decision=_guardian_compact(decision or {}),
+            data_quality={"trace_completeness": "FORMULA_STEP", **(data_quality or {})},
+            status=status,
+        )
+    except Exception:
+        # Auditing is strictly observational.
+        pass
 
 
 def _safe_float(value, default=np.nan):
