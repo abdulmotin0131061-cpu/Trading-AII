@@ -81,6 +81,7 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
             "side": inputs.get("side"),
             "timeframe": event.get("timeframe") or inputs.get("timeframe"),
             "market_condition": inputs.get("market_condition") or outputs.get("market_condition"),
+            "market_regime": inputs.get("market_regime") or outputs.get("market_regime"),
             "volatility_state": inputs.get("volatility_state") or outputs.get("volatility_state"),
             "signal_score": score,
             "signal_score_band": score_band,
@@ -158,6 +159,7 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
     summary["by_direction"] = _bucket(outcomes, "side")
     summary["by_timeframe"] = _bucket(outcomes, "timeframe")
     summary["by_market_condition"] = _bucket(outcomes, "market_condition")
+    summary["by_market_regime"] = _bucket(outcomes, "market_regime")
     summary["by_volatility_state"] = _bucket(outcomes, "volatility_state")
     summary["by_signal_score_band"] = _bucket(outcomes, "signal_score_band")
     summary["by_ml_status"] = _bucket(outcomes, "ml_status")
@@ -182,6 +184,7 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
 
     summary["asset_leaders"] = leaders_for(summary["by_asset"])
     summary["market_condition_leaders"] = leaders_for(summary["by_market_condition"])
+    summary["market_regime_leaders"] = leaders_for(summary["by_market_regime"])
     summary["strategy_leaders"] = leaders_for(summary["by_strategy"])
     summary["data_quality"] = {
         "verified_outcome_count": len(outcomes),
@@ -190,6 +193,7 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
         "outcomes_missing_side": sum(1 for x in outcomes if not x["side"]),
         "outcomes_missing_timestamp": sum(1 for x in outcomes if not x["occurred_at"]),
         "outcomes_missing_market_condition": sum(1 for x in outcomes if not x["market_condition"]),
+        "outcomes_missing_market_regime": sum(1 for x in outcomes if not x["market_regime"]),
         "outcomes_missing_volatility_state": sum(1 for x in outcomes if not x["volatility_state"]),
         "outcomes_missing_signal_score": sum(1 for x in outcomes if x["signal_score"] is None),
         "monetary_return_coverage": round(sum(1 for x in pnl_values if x is not None) / len(outcomes), 4) if outcomes else 0.0,
