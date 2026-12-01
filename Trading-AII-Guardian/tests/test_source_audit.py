@@ -56,13 +56,13 @@ def indicator_ema(values):
 
     def test_aggregated_helpers_are_identified(self):
         source = """
-def _feature_distance(a, b):
-    return abs(a - b)
+def _recency_weight(age_days):
+    return 0.5 ** age_days
 """
         report = audit_source(source)
         item = report["functions"][0]
         self.assertEqual(item["trace_level"], "AGGREGATED_IN_CALLER")
-        self.assertEqual(item["aggregation_owner"], "_rank_by_similarity")
+        self.assertEqual(item["aggregation_owner"], "_recency_weighted_statistics")
 
 
 if __name__ == "__main__":
