@@ -23,8 +23,9 @@ class CodeMonitorTests(unittest.TestCase):
             "file_manifest": {"main.py": "old-main", "old.py": "old-file"},
         }
         current = {"main.py": "new-main", "new.py": "new-file"}
-        with patch.object(code_monitor.settings, "source_github_repo", "owner/repo"), \
-             patch.object(code_monitor.settings, "source_github_ref", "main"), \
+        with patch.object(code_monitor, "settings", SimpleNamespace(
+            source_github_repo="owner/repo", source_github_ref="main"
+        )), \
              patch.object(code_monitor, "fetch_repository_manifest",
                           return_value=("commit-new", current)), \
              patch.object(code_monitor, "latest_code_snapshot", return_value=previous), \
@@ -40,8 +41,9 @@ class CodeMonitorTests(unittest.TestCase):
     def test_no_duplicate_snapshot_when_commit_and_manifest_are_unchanged(self):
         manifest = {"main.py": "blob-a"}
         previous = {"commit_sha": "commit-a", "file_manifest": manifest}
-        with patch.object(code_monitor.settings, "source_github_repo", "owner/repo"), \
-             patch.object(code_monitor.settings, "source_github_ref", "main"), \
+        with patch.object(code_monitor, "settings", SimpleNamespace(
+            source_github_repo="owner/repo", source_github_ref="main"
+        )), \
              patch.object(code_monitor, "fetch_repository_manifest",
                           return_value=("commit-a", manifest)), \
              patch.object(code_monitor, "latest_code_snapshot", return_value=previous), \
