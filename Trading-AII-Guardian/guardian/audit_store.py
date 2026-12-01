@@ -285,17 +285,28 @@ def save_validation_run(symbol: str, side: str, timeframe: str,
 
 
 def create_improvement_proposal(proposal: dict[str, Any]) -> str:
-    """Create one active proposal per issue; duplicate polls reuse the existing draft."""
+    """Reuse prior proposals; create a new one only after materially newer evidence."""
     issue_id = str(proposal["issue_id"])
+    latest_raw = (proposal.get("evidence") or {}).get("latest_event_at")
+    latest_at = None
+    if latest_raw:
+        try:
+            latest_at = datetime.fromisoformat(str(latest_raw).replace("Z", "+00:00"))
+        except ValueError:
+            latest_at = None
     with _connect() as conn:
         existing = conn.execute(
-            """SELECT proposal_id FROM guardian_improvement_proposals
-               WHERE issue_id=%s AND status IN ('draft','approved_for_testing','testing')
-               ORDER BY created_at DESC LIMIT 1""",
+            """SELECT proposal_id, status, created_at
+               FROM guardian_improvement_proposals
+               WHERE issue_id=%s ORDER BY created_at DESC LIMIT 1""",
             (issue_id,),
         ).fetchone()
         if existing:
-            return existing[0]
+            proposal_id_existing, existing_status, created_at = existing
+            if existing_status in {"draft", "approved_for_testing", "testing"}:
+                return proposal_id_existing
+            if latest_at is None or latest_at <= created_at:
+                return proposal_id_existing
         proposal_id = "guardian-proposal-" + uuid4().hex[:12]
         conn.execute(
             """INSERT INTO guardian_improvement_proposals
