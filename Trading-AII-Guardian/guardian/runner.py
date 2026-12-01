@@ -38,16 +38,20 @@ def run_once():
 
 def run_forever():
     initialize_database()
-    last_report_day = None
+    with _connect() as conn:
+        row = conn.execute("SELECT MAX(report_date) FROM guardian_daily_reports").fetchone()
+    last_report_day = row[0] if row and row[0] else None
     while True:
         try:
             run_once()
             now = datetime.now(TZ)
-            # Send yesterday's complete report shortly after Dhaka midnight.
-            if now.hour == 0 and now.minute < 5 and last_report_day != now.date():
-                report = build_daily_report(now.date() - timedelta(days=1))
-                send_daily_report(report)
-                last_report_day = now.date()
+            # Send any missing previous-day report after Dhaka midnight,
+            # including after a worker restart or a short outage.
+            report_day = now.date() - timedelta(days=1)
+            if last_report_day is None or report_day > last_report_day:
+                report = build_daily_report(report_day)
+                if send_daily_report(report):
+                    last_report_day = report_day
         except Exception:
             logger.exception("Guardian worker cycle failed")
         time.sleep(max(10, int(os.getenv("GUARDIAN_POLL_SECONDS", "60"))))
