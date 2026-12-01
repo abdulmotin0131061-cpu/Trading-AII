@@ -10,7 +10,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -429,3 +429,27 @@ def recent_purpose_inventories(limit: int = 20) -> list[dict[str, Any]]:
         ).fetchall()
     keys = ("repository", "git_ref", "source_path", "commit_sha", "inventory", "updated_at")
     return [dict(zip(keys, row)) for row in rows]
+
+
+def get_trace_event_page(trace_id: str, page: int = 1,
+                         page_size: int = 2) -> tuple[int, list[dict[str, Any]]]:
+    """Read a bounded chronological page of one signal's calculation trace."""
+    if not 1 <= page <= 1000:
+        raise ValueError("page must be between 1 and 1000")
+    if not 1 <= page_size <= 10:
+        raise ValueError("page_size must be between 1 and 10")
+    trace_uuid = UUID(str(trace_id))
+    offset = (page - 1) * page_size
+    with _connect() as conn:
+        total = conn.execute(
+            "SELECT COUNT(*) FROM guardian_trace_events WHERE trace_id=%s",
+            (trace_uuid,),
+        ).fetchone()[0]
+        rows = conn.execute(
+            """SELECT occurred_at, component, operation, status, duration_ms, payload
+               FROM guardian_trace_events WHERE trace_id=%s
+               ORDER BY occurred_at ASC, event_id ASC LIMIT %s OFFSET %s""",
+            (trace_uuid, page_size, offset),
+        ).fetchall()
+    keys = ("occurred_at", "component", "operation", "status", "duration_ms", "payload")
+    return int(total), [dict(zip(keys, row)) for row in rows]
