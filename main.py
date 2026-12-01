@@ -3204,11 +3204,12 @@ def find_similar_historical_setups(symbol, side, features, start_time, timeframe
 def _sigmoid(z):
     original_z = np.asarray(z, dtype=float)
     clipped_z = np.clip(original_z, -30, 30)
-    result = 1.0 / (1.0 + np.exp(-clipped_z))
+    exp_negative_logit = np.exp(-clipped_z)
+    result = 1.0 / (1.0 + exp_negative_logit)
     _guardian_formula_trace("ml.sigmoid", "logistic_sigmoid",
         inputs={"logit": original_z},
         parameters={"clip_min": -30, "clip_max": 30},
-        intermediates={"clipped_logit": clipped_z, "exp_negative_logit": np.exp(-clipped_z)},
+        intermediates={"clipped_logit": clipped_z, "exp_negative_logit": exp_negative_logit},
         outputs={"probability": result})
     return result
 
