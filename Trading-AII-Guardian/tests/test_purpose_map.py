@@ -47,7 +47,7 @@ def caller():
 '''
         report = build_purpose_map(source, runtime_events=[
             {"operation": "First.same_name"},
-            {"operation": "same_name"},
+            {"operation": "module.same_name"},
         ])
         by_qualified = {x["qualified_name"]: x for x in report["functions"]}
         self.assertIn("same_name", by_qualified)
