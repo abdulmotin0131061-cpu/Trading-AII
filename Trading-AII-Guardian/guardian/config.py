@@ -17,6 +17,7 @@ class Settings:
     source_github_ref: str = os.getenv("TRADING_AII_GITHUB_REF", "main")
     source_github_token: str = os.getenv("TRADING_AII_GITHUB_TOKEN", "")
     code_poll_seconds: int = int(os.getenv("GUARDIAN_CODE_POLL_SECONDS", "300"))
+    market_data_stale_seconds: int = int(os.getenv("GUARDIAN_MARKET_DATA_STALE_SECONDS", "300"))
 
 
 settings = Settings()
