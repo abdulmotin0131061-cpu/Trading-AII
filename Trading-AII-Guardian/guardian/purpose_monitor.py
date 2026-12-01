@@ -11,6 +11,7 @@ from .purpose_map import build_purpose_map
 
 def refresh_purpose_inventories(
     runtime_events: list[dict[str, Any]] | None = None,
+    runtime_window_hours: int = 24,
 ) -> list[dict[str, Any]]:
     """Build and persist purpose/dependency maps at an immutable Git commit."""
     repository = settings.source_github_repo.strip()
@@ -35,7 +36,10 @@ def refresh_purpose_inventories(
             })
             continue
         source = fetch_source_file(repository, commit_sha, path)
-        inventory = build_purpose_map(source, runtime_events=runtime_events or [])
+        event_window = runtime_events or []
+        inventory = build_purpose_map(source, runtime_events=event_window)
+        inventory["runtime_observation_window_hours"] = max(1, int(runtime_window_hours))
+        inventory["runtime_event_count_in_window"] = len(event_window)
         previous = latest_purpose_inventory(repository, git_ref, path)
         previous_commit = previous.get("commit_sha") if previous else None
         old_inventory = (previous or {}).get("inventory") or {}
@@ -68,6 +72,8 @@ def refresh_purpose_inventories(
             "function_count": inventory.get("function_count", 0),
             "dependency_edge_count": inventory.get("dependency_edge_count", 0),
             "ambiguous_call_count": inventory.get("ambiguous_call_count", 0),
+            "runtime_observation_window_hours": inventory["runtime_observation_window_hours"],
+            "runtime_event_count_in_window": inventory["runtime_event_count_in_window"],
             "runtime_observed_count": sum(
                 item.get("runtime_observation") == "OBSERVED" for item in functions
             ),
