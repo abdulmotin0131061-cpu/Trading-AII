@@ -1,0 +1,88 @@
+"""Human-in-the-loop issue controls over the private Guardian Telegram chat."""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from .audit_store import (
+    get_issue, get_runtime_state, recent_issues, set_issue_status, set_runtime_state,
+)
+from .notifications import configured_chat_id, poll_telegram_updates, send_telegram
+
+ISSUE_ID = re.compile(r"^guardian-[0-9a-f]{24}$")
+
+
+def _reply_for_command(text: str) -> str | None:
+    parts = text.strip().split(maxsplit=2)
+    command = parts[0].split("@", 1)[0].lower() if parts else ""
+    if command in {"/help", "/start"}:
+        return (
+            "Trading-AII Guardian commands:\n"
+            "/issues — recent open issues\n"
+            "/ack guardian-<24hex> [note] — acknowledge; suppress ordinary repeats\n"
+            "/ignore guardian-<24hex> [note] — suppress unless critical risk\n"
+            "/fixed guardian-<24hex> [note] — you report a fix; Guardian has NOT verified it\n"
+            "/reopen guardian-<24hex> [note] — ask Guardian to investigate again"
+        )
+    if command == "/issues":
+        items = [x for x in recent_issues(50)
+                 if x["status"] in {"open", "investigating", "acknowledged", "user_reported_fixed"}][:8]
+        if not items:
+            return "Guardian: বর্তমানে কোনো Pending/Acknowledged issue পাওয়া যায়নি।"
+        return "Guardian recent issues:\n" + "\n".join(
+            f"{x['severity'].upper()} | {x['status']} | {x['issue_id']} | {x['title']}"
+            for x in items
+        )
+    if command not in {"/ack", "/ignore", "/fixed", "/reopen"}:
+        return None
+    if len(parts) < 2 or not ISSUE_ID.fullmatch(parts[1]):
+        return "Issue ID সঠিক নয়। /issues দিয়ে ID দেখুন।"
+    issue_id = parts[1]
+    note = parts[2] if len(parts) > 2 else None
+    issue = get_issue(issue_id)
+    if not issue:
+        return f"এই Issue ID Guardian Database-এ পাওয়া যায়নি: {issue_id}"
+    status = {
+        "/ack": "acknowledged",
+        "/ignore": "ignored",
+        "/fixed": "user_reported_fixed",
+        "/reopen": "open",
+    }[command]
+    set_issue_status(issue_id, status, note)
+    if status == "user_reported_fixed":
+        return (
+            f"{issue_id} — তুমি জানিয়েছ সমস্যাটি ঠিক করেছ। "
+            "Guardian এখনো স্বাধীনভাবে Test করে Resolved নিশ্চিত করেনি; "
+            "পর্যবেক্ষণ ও Verification বাকি।"
+        )
+    if status == "acknowledged":
+        return f"{issue_id} acknowledged. সাধারণ পুনরাবৃত্ত Alert বন্ধ থাকবে; নতুন Critical Evidence এলে জানানো হবে।"
+    if status == "ignored":
+        return f"{issue_id} ignored. সাধারণ Alert বন্ধ থাকবে; Critical Risk হলে Guardian আবার জানাবে।"
+    return f"{issue_id} আবার Open করা হয়েছে। নতুন Evidence দিয়ে তদন্ত চলবে।"
+
+
+def process_telegram_commands() -> int:
+    """Process commands only from the configured chat and persist update offset."""
+    allowed_chat = configured_chat_id()
+    if not allowed_chat:
+        return 0
+    try:
+        offset = int(get_runtime_state("telegram_update_offset", "0"))
+    except ValueError:
+        offset = 0
+    updates = poll_telegram_updates(offset)
+    processed = 0
+    for update in updates:
+        update_id = update.get("update_id")
+        message = update.get("message") or {}
+        chat_id = str((message.get("chat") or {}).get("id", ""))
+        text = message.get("text") or ""
+        if chat_id == allowed_chat and text.startswith("/"):
+            reply = _reply_for_command(text)
+            if reply:
+                send_telegram(reply)
+        if isinstance(update_id, int):
+            set_runtime_state("telegram_update_offset", str(update_id + 1))
+        processed += 1
+    return processed
