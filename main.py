@@ -4680,55 +4680,56 @@ def claim_next_pending_trade(now):
 
 @trace_function("outcome.price_lookup")
 def get_candle_at_time(symbol, target_time, api_key, field="open"):
-
     if field not in {"open", "high", "low", "close"}:
-
+        _guardian_formula_trace("outcome.price_lookup", "requested_price_field_gate",
+            inputs={"symbol": symbol, "field": field},
+            decision={"accepted": False, "reason": "unsupported_price_field"}, symbol=symbol)
         return None
-
-
 
     if isinstance(target_time, (int, float)):
-
         target = datetime.fromtimestamp(target_time, BD_TZ)
-
+        conversion = "unix_timestamp"
     elif isinstance(target_time, datetime):
-
         target = target_time if target_time.tzinfo else target_time.replace(tzinfo=BD_TZ)
-
         target = target.astimezone(BD_TZ)
-
+        conversion = "datetime_timezone_normalization"
     else:
-
+        _guardian_formula_trace("outcome.price_lookup", "target_time_type_gate",
+            inputs={"symbol": symbol, "target_time_type": type(target_time).__name__},
+            decision={"accepted": False, "reason": "unsupported_target_time_type"}, symbol=symbol)
         return None
-
-
 
     target = target.replace(second=0, microsecond=0)
+    _guardian_formula_trace("outcome.price_lookup", "target_time_normalization",
+        inputs={"target_time": target_time, "target_time_type": type(target_time).__name__},
+        intermediates={"conversion": conversion, "timezone": "Asia/Dhaka"},
+        outputs={"normalized_target_minute": target}, symbol=symbol)
 
     values = get_market_data_window(symbol, api_key, target, target + timedelta(minutes=1))
-
-
-
     if not values:
-
+        _guardian_formula_trace("outcome.price_lookup", "price_candle_data_gate",
+            inputs={"symbol": symbol, "target_minute": target, "field": field},
+            decision={"found": False, "reason": "no_candle_data"}, symbol=symbol)
         return None
 
-
-
-    for candle in _sort_values_chronologically(values):
-
+    sorted_values = _sort_values_chronologically(values)
+    for candle in sorted_values:
         dt = _parse_candle_datetime(candle.get("datetime"))
-
         if dt and dt.replace(second=0, microsecond=0) == target:
+            price = _safe_float(candle.get(field), None)
+            _guardian_formula_trace("outcome.price_lookup", "exact_minute_price_extraction",
+                inputs={"symbol": symbol, "target_minute": target, "field": field,
+                        "candle_datetime": dt},
+                outputs={"price": price},
+                decision={"found": price is not None, "exact_minute_match": True},
+                symbol=symbol)
+            return price
 
-            return _safe_float(candle.get(field), None)
-
-
-
+    _guardian_formula_trace("outcome.price_lookup", "exact_minute_price_not_found",
+        inputs={"symbol": symbol, "target_minute": target, "field": field,
+                "available_candles": len(sorted_values)},
+        decision={"found": False, "reason": "no_exact_minute_match"}, symbol=symbol)
     return None
-
-
-
 
 
 def _mark_trade_retry(trade_id, retry_count, now):
