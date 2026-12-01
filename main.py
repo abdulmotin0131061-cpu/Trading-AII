@@ -2618,8 +2618,7 @@ def build_setup_features(df, ind):
 
 
 
-@trace_function("historical.feature_distance")
-def _feature_distance(a, b):
+def _feature_distance(a, b, _evidence=None):
 
     if not isinstance(a, dict) or not isinstance(b, dict):
         _guardian_formula_trace("historical.feature_distance", "invalid_feature_inputs",
@@ -2649,18 +2648,24 @@ def _feature_distance(a, b):
         total += weighted_contribution
         weight_sum += weight
     if weight_sum <= 0:
-        _guardian_formula_trace("historical.feature_distance", "weighted_distance_aggregation",
-            intermediates={"feature_terms": feature_terms, "weighted_sum": total, "weight_sum": weight_sum},
-            outputs={"distance": None}, decision={"accepted": False, "reason": "no_valid_features"})
+        if _evidence is not None:
+            _evidence.extend(feature_terms)
+        else:
+            _guardian_formula_trace("historical.feature_distance", "weighted_distance_aggregation",
+                intermediates={"feature_terms": feature_terms, "weighted_sum": total, "weight_sum": weight_sum},
+                outputs={"distance": None}, decision={"accepted": False, "reason": "no_valid_features"})
         return np.inf
     distance = total / weight_sum
-    _guardian_formula_trace("historical.feature_distance", "weighted_distance_aggregation",
-        inputs={"left_feature_count": len(a), "right_feature_count": len(b)},
-        parameters={"similarity_weights": SIMILARITY_WEIGHTS},
-        intermediates={"feature_terms": feature_terms, "weighted_sum": total, "weight_sum": weight_sum},
-        outputs={"distance": distance},
-        decision={"threshold": HISTORICAL_DISTANCE_THRESHOLD,
-                  "within_threshold": distance <= HISTORICAL_DISTANCE_THRESHOLD})
+    if _evidence is not None:
+        _evidence.extend(feature_terms)
+    else:
+        _guardian_formula_trace("historical.feature_distance", "weighted_distance_aggregation",
+            inputs={"left_feature_count": len(a), "right_feature_count": len(b)},
+            parameters={"similarity_weights": SIMILARITY_WEIGHTS},
+            intermediates={"feature_terms": feature_terms, "weighted_sum": total, "weight_sum": weight_sum},
+            outputs={"distance": distance},
+            decision={"threshold": HISTORICAL_DISTANCE_THRESHOLD,
+                      "within_threshold": distance <= HISTORICAL_DISTANCE_THRESHOLD})
     return distance
 
 
@@ -2782,9 +2787,8 @@ def _rank_by_similarity(features, candidates):
     threshold are considered a genuine match at all."""
 
     ranked = []
-
-
-
+    candidate_evidence = []
+    feature_detail_by_candidate = {}
     for row in candidates:
 
         fs = row.get("setup_features")
@@ -2809,18 +2813,37 @@ def _rank_by_similarity(features, candidates):
 
 
 
-        distance = _feature_distance(features, fs)
-
-
-
-        if np.isfinite(distance) and distance <= HISTORICAL_DISTANCE_THRESHOLD:
-
+        feature_terms = []
+        distance = _feature_distance(features, fs, _evidence=feature_terms)
+        accepted = bool(np.isfinite(distance) and distance <= HISTORICAL_DISTANCE_THRESHOLD)
+        candidate_evidence.append({"candidate_id": row.get("id"), "result": row.get("result"),
+                                   "distance": (float(distance) if np.isfinite(distance) else None),
+                                   "accepted": accepted,
+                                   "reason": "within_distance_threshold" if accepted else
+                                             ("non_finite_distance" if not np.isfinite(distance) else "above_threshold")})
+        if accepted:
             ranked.append((distance, row))
-
-
-
+            feature_detail_by_candidate[row.get("id")] = feature_terms
     ranked.sort(key=lambda x: x[0])
-
+    # Candidate-level decisions are chunked to keep each audit event bounded.
+    for offset in range(0, len(candidate_evidence), 50):
+        chunk = candidate_evidence[offset:offset + 50]
+        _guardian_formula_trace("historical.similarity_rank", "candidate_distance_and_threshold_batch",
+            inputs={"candidate_offset": offset, "candidate_count": len(candidates)},
+            parameters={"distance_threshold": HISTORICAL_DISTANCE_THRESHOLD,
+                        "chunk_size": 50},
+            intermediates={"candidate_results": chunk},
+            outputs={"chunk_rows": len(chunk), "accepted_in_chunk": sum(1 for x in chunk if x["accepted"])},
+            data_quality={"trace_completeness": "FORMULA_STEP",
+                          "candidate_decisions_included": True})
+    detailed_top = [{"candidate_id": row.get("id"), "distance": float(distance),
+                     "feature_contributions": feature_detail_by_candidate.get(row.get("id"), [])}
+                    for distance, row in ranked[:20]]
+    _guardian_formula_trace("historical.similarity_rank", "top_candidate_feature_contributions",
+        inputs={"ranked_candidate_count": len(ranked)},
+        outputs={"top_candidates": detailed_top},
+        data_quality={"trace_completeness": "FORMULA_STEP",
+                      "detailed_feature_breakdown_count": len(detailed_top)})
     return ranked
 
 
@@ -2842,33 +2865,19 @@ def _select_top_relevant(ranked):
 
 
 
-@trace_function("historical.recency_weight")
 def _recency_weight(age_days):
     non_negative_age = max(0.0, age_days)
     weight = 0.5 ** (non_negative_age / HISTORICAL_RECENCY_HALF_LIFE_DAYS)
-    _guardian_formula_trace("historical.recency_weight", "half_life_decay",
-        inputs={"age_days": age_days},
-        parameters={"half_life_days": HISTORICAL_RECENCY_HALF_LIFE_DAYS, "base": 0.5},
-        intermediates={"non_negative_age_days": non_negative_age,
-                       "decay_exponent": non_negative_age / HISTORICAL_RECENCY_HALF_LIFE_DAYS},
-        outputs={"recency_weight": weight})
     return weight
 
 
 
 
 
-@trace_function("historical.similarity_weight")
 def _similarity_weight(distance):
     denominator = max(HISTORICAL_DISTANCE_THRESHOLD, 1e-9)
     raw_weight = 1.0 - (distance / denominator)
     weight = _clamp(raw_weight, 0.05, 1.0)
-    _guardian_formula_trace("historical.similarity_weight", "distance_to_weight",
-        inputs={"distance": distance},
-        parameters={"distance_threshold": HISTORICAL_DISTANCE_THRESHOLD,
-                    "minimum_weight": 0.05, "maximum_weight": 1.0},
-        intermediates={"denominator": denominator, "raw_weight": raw_weight},
-        outputs={"similarity_weight": weight})
     return weight
 
 
@@ -2917,9 +2926,7 @@ def _recency_weighted_statistics(selected, now):
 
 
     weights, outcomes, similarities = [], [], []
-
-
-
+    per_trade_evidence = []
     for distance, row in selected:
 
         start_time = row.get("start_time")
@@ -2936,11 +2943,24 @@ def _recency_weighted_statistics(selected, now):
 
 
 
-        weights.append(_recency_weight(age_days) * _similarity_weight(distance))
-
-        outcomes.append(1.0 if row.get("result") == "WIN" else 0.0)
-
-        similarities.append(1.0 - _clamp(distance / max(HISTORICAL_DISTANCE_THRESHOLD, 1e-9), 0.0, 1.0))
+        recency_weight = _recency_weight(age_days)
+        similarity_denominator = max(HISTORICAL_DISTANCE_THRESHOLD, 1e-9)
+        raw_similarity_weight = 1.0 - (distance / similarity_denominator)
+        similarity_weight = _clamp(raw_similarity_weight, 0.05, 1.0)
+        combined_weight = recency_weight * similarity_weight
+        outcome = 1.0 if row.get("result") == "WIN" else 0.0
+        similarity_score = 1.0 - _clamp(distance / similarity_denominator, 0.0, 1.0)
+        weights.append(combined_weight)
+        outcomes.append(outcome)
+        similarities.append(similarity_score)
+        per_trade_evidence.append({
+            "trade_id": row.get("id"), "result": row.get("result"), "age_days": age_days,
+            "distance": float(distance), "recency_weight": recency_weight,
+            "similarity_denominator": similarity_denominator,
+            "raw_similarity_weight": raw_similarity_weight,
+            "similarity_weight": similarity_weight, "combined_weight": combined_weight,
+            "similarity_score": similarity_score,
+        })
 
 
 
@@ -2965,9 +2985,23 @@ def _recency_weighted_statistics(selected, now):
     sq_sum = float((weights_arr ** 2).sum())
 
     effective_sample_size = (total_weight ** 2) / sq_sum if sq_sum > 0 else 0.0
-
-
-
+    for offset in range(0, len(per_trade_evidence), 50):
+        chunk = per_trade_evidence[offset:offset + 50]
+        _guardian_formula_trace("historical.recency_statistics", "per_trade_weight_calculations",
+            inputs={"selected_trade_count": len(selected), "trade_offset": offset},
+            parameters={"half_life_days": HISTORICAL_RECENCY_HALF_LIFE_DAYS,
+                        "distance_threshold": HISTORICAL_DISTANCE_THRESHOLD},
+            intermediates={"trade_weights": chunk},
+            data_quality={"trace_completeness": "FORMULA_STEP",
+                          "all_selected_trade_weights_included": True})
+    _guardian_formula_trace("historical.recency_statistics", "weighted_statistics_and_effective_sample_size",
+        intermediates={"weights": weights_arr, "outcomes": outcomes_arr,
+                       "total_weight": total_weight, "weighted_wins": weighted_wins,
+                       "weighted_losses": weighted_losses, "squared_weight_sum": sq_sum},
+        outputs={"recent_weighted_win_rate": recent_weighted_win_rate,
+                 "effective_sample_size": effective_sample_size,
+                 "average_similarity": float(np.mean(similarities)) if similarities else None},
+        decision={"ess_formula": "(sum(weights) ** 2) / sum(weights ** 2)"})
     return {
 
         "weighted_wins": weighted_wins,
