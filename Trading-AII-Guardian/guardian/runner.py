@@ -13,8 +13,9 @@ from .llm_analysis import analyze_issue_with_llm
 from .reports import build_daily_report, send_daily_report
 from .code_monitor import check_source_changes
 from .config import settings
-from .audit_store import get_issue
+from .audit_store import get_issue, record_issue_system_escalation
 from .issue_commands import process_telegram_commands
+from .issue_tracker import has_new_evidence_since_user_action
 
 TZ = ZoneInfo("Asia/Dhaka")
 logger = logging.getLogger("trading_aii_guardian.runner")
@@ -55,8 +56,13 @@ def run_once():
             continue
         issue_status = current_issue["status"]
         severity = str(current_issue["severity"]).lower()
-        # Acknowledged/ignored issues stay quiet unless they are critical.
-        if issue_status in {"acknowledged", "ignored", "user_reported_fixed"} and severity != "critical":
+        # Respect user decisions; re-alert only on materially newer evidence,
+        # unless the issue is critical. User-reported fixes are reopened by the
+        # database only when a later event timestamp is observed.
+        newer_evidence = has_new_evidence_since_user_action(current_issue)
+        if issue_status in {"acknowledged", "ignored"} and severity != "critical" and not newer_evidence:
+            continue
+        if issue_status == "user_reported_fixed":
             continue
         cooldown = 1 if severity == "critical" else 6
         if claim_issue_notification(issue_id, cooldown_hours=cooldown):
