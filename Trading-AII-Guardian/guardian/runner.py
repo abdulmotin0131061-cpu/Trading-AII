@@ -13,6 +13,8 @@ from .llm_analysis import analyze_issue_with_llm
 from .reports import build_daily_report, send_daily_report
 from .code_monitor import check_source_changes
 from .config import settings
+from .audit_store import get_issue
+from .issue_commands import process_telegram_commands
 
 TZ = ZoneInfo("Asia/Dhaka")
 logger = logging.getLogger("trading_aii_guardian.runner")
@@ -48,8 +50,22 @@ def run_once():
             logger.exception("Read-only GitHub source change check failed")
     for finding in findings:
         issue_id = record_issue(**finding)
-        if claim_issue_notification(issue_id, cooldown_hours=6):
+        current_issue = get_issue(issue_id)
+        if not current_issue:
+            continue
+        issue_status = current_issue["status"]
+        severity = str(current_issue["severity"]).lower()
+        # Acknowledged/ignored issues stay quiet unless they are critical.
+        if issue_status in {"acknowledged", "ignored", "user_reported_fixed"} and severity != "critical":
+            continue
+        cooldown = 1 if severity == "critical" else 6
+        if claim_issue_notification(issue_id, cooldown_hours=cooldown):
             diagnosis = format_diagnosis(finding)
+            if issue_status in {"acknowledged", "ignored", "user_reported_fixed"}:
+                diagnosis += (
+                    "\\n\\nএই সমস্যাটি আগে তোমাকে জানানো/তোমার দ্বারা acknowledge করা হয়েছিল। "
+                    "নতুন পর্যবেক্ষণে Critical Risk থাকায় আবার জানাচ্ছি।"
+                )
             ai_hypotheses = analyze_issue_with_llm(finding)
             if ai_hypotheses:
                 diagnosis += "\n\nOptional AI hypotheses (not confirmed root cause):\n" + ai_hypotheses
@@ -65,6 +81,7 @@ def run_forever():
     last_report_day = row[0] if row and row[0] else None
     while True:
         try:
+            process_telegram_commands()
             run_once()
             now = datetime.now(TZ)
             # Send any missing previous-day report after Dhaka midnight,
