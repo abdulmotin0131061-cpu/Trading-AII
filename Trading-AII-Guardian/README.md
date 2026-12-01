@@ -25,7 +25,7 @@ Implemented on the feature branch:
 - Evidence-linked root-cause hypotheses and persisted improvement proposals with explicit test plans; user approval only authorizes isolated testing, not live release.
 - Acknowledged/ignored non-critical issues are suppressed; critical issues may be escalated again with an explanation.
 - Read-only GitHub tree/hash monitoring detects added, changed and deleted files, stores snapshots, and reports changes without modifying or deploying code; selected Python files also receive AST function-body hash comparison.
-- Purpose/dependency inventory preserves qualified class/nested function names, uniquely resolved static call edges, ambiguous references and runtime-observation windows (heuristic, not semantic proof).
+- Purpose/dependency inventory preserves qualified class/nested function names, module/function docstring summaries, uniquely resolved static call edges, ambiguous references and a persisted 24-hour runtime-observation window (heuristic, not semantic proof).
 - Periodic health checks cover Guardian DB, asynchronous trace-writer queue/persistence health, market-data freshness/errors, optional transaction-level read-only source DB access, disk, CPU load, available system memory, database/system clock skew and TCP reachability to market-data/Telegram APIs.
 - An independent watchdog process checks persistent worker heartbeats and sends outage/recovery alerts; it must run as a separate service to detect worker death.
 - Verified outcome performance analysis: WIN/LOSS/DRAW, win/loss rates, streaks, and asset/direction/timeframe/ATR-volatility/signal-score/ML-status/evidence-status buckets when source events include those fields. The indicator score is not a calibrated probability.
@@ -169,7 +169,8 @@ No signal accuracy or profitability is claimed.
 
 ## New work in progress
 
-- Performance analytics now calculate verified WIN/LOSS/DRAW counts, rates, streaks, and breakdowns by asset/direction/timeframe/ATR volatility state/directional score band/ML status/historical evidence status when those fields are present. Monetary expectancy, profit factor and drawdown are intentionally marked unavailable unless net P&L is recorded for every outcome; no payout assumptions are fabricated.
+- Performance analytics now calculate verified WIN/LOSS/DRAW counts, rates, streaks, and breakdowns by asset/direction/timeframe/ATR volatility state/directional score band/ML status/historical evidence status when those fields are present.
+- Guardian refreshes the configured source purpose/dependency inventory every six hours, joins function names to the previous 24 hours of runtime trace operations, persists each source-version inventory, and includes coverage counts in the daily report. "Not seen" means not observed in that window, not defective. Monetary expectancy, profit factor and drawdown are intentionally marked unavailable unless net P&L is recorded for every outcome; no payout assumptions are fabricated.
 - GitHub source change monitoring polls the configured public/private repository ref, compares complete Git blob manifests, stores a baseline and reports added/modified/deleted paths. It is read-only and never deploys or edits code.
 - Private Telegram commands support acknowledgement, ignore, user-reported-fixed and reopen states. A user-reported fix is not called resolved until independently verified.
 - Purpose/dependency inventory, local-first/cloud-fallback diagnostics, walk-forward ML evaluation, expanded health checks and a separately runnable watchdog have since been added. The current inventory contains 80 functions and 209 uniquely resolved dependency edges; qualified nested/class names are retained.
