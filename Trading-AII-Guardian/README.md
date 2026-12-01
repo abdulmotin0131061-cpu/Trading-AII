@@ -20,7 +20,11 @@ Implemented on the feature branch:
 - Local structured logs plus a bounded background database-writer queue.
 - Redaction of common secret fields and API query credentials.
 - Issue fingerprinting, persistent issue status, and notification cooldowns.
-- Optional Telegram issue alerts and Asia/Dhaka daily reports.
+- Optional Telegram issue alerts and Asia/Dhaka daily reports, persisted in Guardian PostgreSQL.
+- Private Telegram issue controls: /issues, /ack, /ignore, /fixed (user-reported only), and /reopen; only the configured chat can issue commands.
+- Acknowledged/ignored non-critical issues are suppressed; critical issues may be escalated again with an explanation.
+- Read-only GitHub tree/hash monitoring detects added, changed and deleted files, stores snapshots, and reports changes without modifying or deploying code.
+- Verified outcome performance analysis: WIN/LOSS/DRAW, win/loss rates, streaks, and asset/direction/timeframe/market-condition buckets when source events include those fields.
 - Conservative evidence-based checks for repeated errors, incomplete traces,
   and a low recent verified win rate (only after a minimum sample).
 - Optional OpenAI diagnosis, disabled by default.
@@ -42,11 +46,7 @@ row/element counts and SHA-256 fingerprints, not silently truncated raw values.
 
 This is **not yet a complete one-by-one calculation audit**. The boundary
 decorator captures function inputs and returned outputs, not every internal
-assignment. In particular, the intermediate values inside the RSI/ADX/ATR/EMA/
-MACD/Bollinger/VWAP formulas, feature normalization, historical candidate
-filtering/ranking and distance calculations, logistic-regression logits/
-gradients/updates, and some early-return/filter paths are not all emitted as
-separate trace events.
+assignment. Selected intermediate values for indicators, historical candidate distance/ranking/weights, and ML training/prediction are emitted in bounded formula-step events. However, every RSI/ADX/ATR/EMA/MACD/Bollinger/VWAP formula, every feature-normalization operation, all early-return/filter paths, and all runtime branches are not yet fully emitted as separate trace events.
 Where known, the source marks the evidence `INCOMPLETE`; it must not be
 interpreted as a fully audited calculation.
 
@@ -89,6 +89,9 @@ hidden intermediate calculations after the fact.
 - `guardian/`: configuration, event contract, trace bridge, audit storage,
   issue analysis, notifications, reporting and worker.
 - `guardian/source_audit.py`: static calculation coverage inventory.
+- `guardian/performance.py`: outcome metrics with explicit unavailable monetary fields.
+- `guardian/code_monitor.py`: read-only GitHub source change detection.
+- `guardian/issue_commands.py`: private Telegram issue acknowledgement and feedback commands.
 - `docs/`: trace contract and source-bot environment template.
 - `DEPLOYMENT.md`: generic worker deployment requirements.
 - `RAILWAY.md`: prepared Railway deployment plan; it does not deploy anything.
@@ -109,7 +112,7 @@ python -m guardian.source_audit ../main.py
 python -m guardian.runner
 ```
 
-Configure a dedicated Guardian database before running `init_db`. The source
+Configure a dedicated Guardian database before running `init_db`. For optional GitHub code-change alerts, set `TRADING_AII_GITHUB_REPO=owner/repository`, `TRADING_AII_GITHUB_REF=main`, and optionally `TRADING_AII_GITHUB_TOKEN`; the first successful poll is a baseline and later blob-SHA changes are reported. For Telegram commands, use the Guardian bot and send commands from the configured `GUARDIAN_TELEGRAM_CHAT_ID`: `/help`, `/issues`, `/ack guardian-<id>`, `/ignore guardian-<id>`, `/fixed guardian-<id>`, or `/reopen guardian-<id>`. The `/fixed` command records your report but does not mark an issue independently verified. The source
 Trading-AII bot uses its own root-level `.env` based on
 `docs/TRADING_AII_ENV.example`. Never commit either `.env` file.
 
@@ -146,3 +149,11 @@ Trading-AII bot uses its own root-level `.env` based on
 8. Only after human review, configure the hosting service and deploy the worker.
 
 No signal accuracy or profitability is claimed.
+
+
+## New work in progress
+
+- Performance analytics now calculate verified WIN/LOSS/DRAW counts, rates, streaks, and breakdowns by asset/direction/timeframe/market condition when those fields are present. Monetary expectancy, profit factor and drawdown are intentionally marked unavailable unless net P&L is recorded for every outcome; no payout assumptions are fabricated.
+- GitHub source change monitoring polls the configured public/private repository ref, compares complete Git blob manifests, stores a baseline and reports added/modified/deleted paths. It is read-only and never deploys or edits code.
+- Private Telegram commands support acknowledgement, ignore, user-reported-fixed and reopen states. A user-reported fix is not called resolved until independently verified.
+- Still outstanding: full indicator formula traces, purpose/dependency mapping, true monetary performance data, robust change-to-issue verification, local LLM, backtest/OOS/walk-forward, shadow/paper trading, approval-gated patch/rollback, independent watchdog, and production integration tests.
