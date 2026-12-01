@@ -3594,7 +3594,8 @@ def make_final_decision(side, indicator_confidence, historical_evidence, ml_resu
 
 
 
-def calculate_indicators(values, symbol="EUR/USD"):
+def calculate_indicators(values, symbol="EUR/USD", trace_id=None):
+    trace_id = trace_id or (new_signal_trace_id() if GUARDIAN_OBSERVER_AVAILABLE else None)
 
     if not values:
 
@@ -3716,7 +3717,36 @@ def calculate_indicators(values, symbol="EUR/USD"):
 
     atr_context = indicator_atr_context(df)
 
-
+    # One event per real indicator function call. Input candles are fingerprinted.
+    if GUARDIAN_OBSERVER_AVAILABLE:
+        _input_evidence = {
+            "candle_count": int(len(df)),
+            "candle_fingerprint": data_fingerprint(df),
+            "last_candle_time": str(closed_values[-1].get("datetime")),
+            "last_20_ohlcv": df.tail(20)[["open", "high", "low", "close", "volume"]].to_dict("records"),
+        }
+        _indicator_records = [
+            ("indicator.trend", trend, trend_meta, {"sma_fast": 20, "sma_slow": 50}),
+            ("indicator.rsi", rsi, {"rsi": rsi_value}, {"period": 14, "method": "Wilder EMA"}),
+            ("indicator.bollinger", bb, {"upper": upper, "lower": lower, "position": bb_position}, {"period": 20, "stddev": 2, "ddof": 0}),
+            ("indicator.volume", volume, {"volume_ratio": volume_ratio}, {"average_period": 20, "expansion_threshold": 1.5}),
+            ("indicator.adx", adx, {"adx": adx_value, "plus_di": plus_di, "minus_di": minus_di}, {"period": 14}),
+            ("indicator.ema", ema, {}, {"fast_span": 5, "slow_span": 13}),
+            ("indicator.macd", macd, {}, {"fast_span": 12, "slow_span": 26, "signal_span": 9}),
+            ("indicator.vwap", vwap, {"vwap": vwap_value, "distance": vwap_distance}, {"method": "volume-weighted typical price"}),
+            ("indicator.candle", candle, {"candle_strength": candle_strength}, {"lookback_candles": 3}),
+            ("indicator.atr_context", {"state": atr_context.get("state"), "reason": atr_context.get("reason")}, {"atr": atr_context.get("atr"), "ratio": atr_context.get("ratio")}, {"period": 14}),
+        ]
+        for _component, _opinion, _metrics, _params in _indicator_records:
+            record_stage(
+                trace_id=trace_id, component=_component, operation="existing_indicator_function",
+                symbol=symbol, timeframe=TIMEFRAME, inputs=_input_evidence,
+                parameters=_params, outputs={"opinion": _opinion, "metrics": _metrics},
+                decision={"side": _opinion.get("signal") if isinstance(_opinion, dict) else None,
+                          "strength": _opinion.get("strength") if isinstance(_opinion, dict) else None,
+                          "reason": _opinion.get("reason") if isinstance(_opinion, dict) else None},
+                data_quality={"input_rows": int(len(df)), "closed_candle_only": True},
+            )
 
     opinions = {
 
@@ -3733,8 +3763,7 @@ def calculate_indicators(values, symbol="EUR/USD"):
 
 
     buy_score, sell_score, available_weight = 0.0, 0.0, 0.0
-
-
+    vote_contributions = {}
 
     for name, opinion in opinions.items():
 
@@ -3752,13 +3781,13 @@ def calculate_indicators(values, symbol="EUR/USD"):
 
 
 
+        contribution = weight * strength
+        vote_contributions[name] = {"signal": opinion["signal"], "weight": weight,
+                                    "strength": strength, "contribution": contribution}
         if opinion["signal"] == "BUY":
-
-            buy_score += weight * strength
-
+            buy_score += contribution
         elif opinion["signal"] == "SELL":
-
-            sell_score += weight * strength
+            sell_score += contribution
 
 
 
@@ -3903,13 +3932,29 @@ def calculate_indicators(values, symbol="EUR/USD"):
         "sma_50": float(df["close"].rolling(50).mean().iloc[-1]),
 
         "last_closed_candle_time": _parse_candle_datetime(closed_values[-1].get("datetime")),
-
+        "guardian_trace_id": trace_id,
     }
 
-
-
     result["setup_features"] = build_setup_features(df, result)
-
+    if GUARDIAN_OBSERVER_AVAILABLE:
+        record_stage(
+            trace_id=trace_id, component="indicator_engine.weighted_aggregation",
+            operation="existing_weighted_vote_and_gates", symbol=symbol, timeframe=TIMEFRAME,
+            inputs={"indicator_opinions": opinions, "weights": weights},
+            parameters={"min_directional_votes": MIN_DIRECTIONAL_VOTES,
+                        "min_trade_confidence": MIN_TRADE_CONFIDENCE,
+                        "max_directional_conflict": MAX_DIRECTIONAL_CONFLICT,
+                        "high_atr_rejected": True},
+            intermediates={"vote_contributions": vote_contributions,
+                           "buy_score": buy_score, "sell_score": sell_score,
+                           "directional_total": directional_total,
+                           "directional_confidence": directional_confidence,
+                           "conflict_ratio": conflict_ratio, "vote_bonus": vote_bonus},
+            outputs={"side": final_side, "confidence": confidence, "tradable": tradable},
+            decision={"vote_support": vote_support, "atr_state": atr_context["state"],
+                      "passed": bool(tradable)},
+            data_quality={"closed_candle_count": int(len(df)), "trace_completeness": "PARTIAL_INTERMEDIATES"},
+        )
     return result
 
 
@@ -4835,16 +4880,21 @@ def fetch_and_analyze_batch(symbols_chunk, api_key):
 
 
     for symbol in symbols_chunk:
-
+        trace_id = new_signal_trace_id() if GUARDIAN_OBSERVER_AVAILABLE else None
         values = batch.get(symbol)
-
         if not values:
-
+            if GUARDIAN_OBSERVER_AVAILABLE:
+                record_stage(trace_id=trace_id, component="market_data.batch_response",
+                             operation="symbol_missing_from_batch", symbol=symbol,
+                             status="error", data_quality={"missing_symbol_data": True})
             continue
-
-
-
-        ind = calculate_indicators(values, symbol)
+        if GUARDIAN_OBSERVER_AVAILABLE:
+            record_stage(trace_id=trace_id, component="market_data.batch_response",
+                         operation="symbol_candles_received", symbol=symbol,
+                         inputs={"requested_candles": 100},
+                         outputs={"received_candles": len(values), "fingerprint": data_fingerprint(values)},
+                         data_quality={"has_values": True})
+        ind = calculate_indicators(values, symbol, trace_id=trace_id)
 
         if not ind or ind["side"] not in {"BUY", "SELL"}:
 
@@ -5129,9 +5179,21 @@ def run_scanner():
         ml_result = ml_predict(candidate["symbol"], candidate["side"], candidate["setup_features"])
 
         final = make_final_decision(candidate["side"], conf, historical, ml_result)
-
-
-
+        _trace_id = candidate.get("guardian_trace_id")
+        if GUARDIAN_OBSERVER_AVAILABLE and _trace_id:
+            record_stage(trace_id=_trace_id, component="evidence.historical",
+                         operation="historical_similarity_pipeline", symbol=candidate["symbol"],
+                         inputs={"setup_features": candidate["setup_features"], "as_of": str(target_start)},
+                         outputs=historical, data_quality={"lookahead_guard": "start_time < current setup"})
+            record_stage(trace_id=_trace_id, component="evidence.ml",
+                         operation="ml_predict", symbol=candidate["symbol"],
+                         inputs={"side": candidate["side"], "features": candidate["setup_features"]},
+                         outputs=ml_result)
+            record_stage(trace_id=_trace_id, component="decision.final",
+                         operation="make_final_decision", symbol=candidate["symbol"],
+                         inputs={"side": candidate["side"], "indicator_confidence": conf,
+                                 "historical": historical, "ml": ml_result},
+                         outputs=final, decision={"final_decision": final.get("decision")})
         if final["decision"] == candidate["side"]:
 
             candidate = dict(candidate)
@@ -5141,7 +5203,7 @@ def run_scanner():
             candidate["ml_result"] = ml_result
 
             candidate["final"] = final
-
+            candidate["guardian_trace_id"] = _trace_id
             evaluated.append(candidate)
 
 
@@ -5320,7 +5382,7 @@ def run_scanner():
 
         "ml_probability": ml_result.get("probability"),
 
-        "final_decision_meta": final,
+        "final_decision_meta": {**final, "guardian_trace_id": best.get("guardian_trace_id")},
 
         "indicators_status": {
 
