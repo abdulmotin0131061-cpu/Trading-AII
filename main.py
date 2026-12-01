@@ -2730,84 +2730,51 @@ def _feature_distance(a, b, _evidence=None):
 
 @trace_function("historical.candidate_filter")
 def _fast_historical_filter(symbol, side, timeframe, start_time):
-
-    """
-
-    Stage 1/2 - Fast Historical Filter.
-
-
-
-    Uses the idx_trades_history_tf composite index so this stays an
-
-    index range scan even when the trades table holds millions of rows.
-
-    HISTORICAL_LOOKBACK is a *processing* cap on this single query, not a
-
-    retention limit -- every other historical row remains untouched in
-
-    PostgreSQL.
-
-    """
-
+    """Fetch a bounded pool of completed, same-market past outcomes."""
     try:
-
         with db_conn() as conn:
-
             cur = conn.cursor(cursor_factory=RealDictCursor)
-
             cur.execute(
-
                 """
-
                 SELECT id, result, setup_features, start_time
-
                 FROM trades
-
                 WHERE symbol=%s
-
                   AND timeframe=%s
-
                   AND side=%s
-
                   AND status='COMPLETED'
-
                   AND result IN ('WIN','LOSS')
-
                   AND start_time < %s
-
                   AND setup_features <> '{}'::jsonb
-
                 ORDER BY start_time DESC
-
                 LIMIT %s
-
                 """,
-
                 (symbol, timeframe, side, start_time, HISTORICAL_LOOKBACK),
-
             )
-
             rows = cur.fetchall()
-        cur.close()
-        _guardian_formula_trace("ml.training_data", "past_completed_trade_selection",
-            inputs={"symbol": symbol, "side": side, "cutoff_time": now,
-                    "timeframe": TIMEFRAME},
-            parameters={"minimum_training_samples": ML_MIN_TRAINING_SAMPLES,
-                        "history_limit": ML_TRAIN_HISTORY_LIMIT},
-            outputs={"rows_selected": len(rows),
-                     "win_rows": sum(1 for row in rows if row.get("result") == "WIN"),
-                     "loss_rows": sum(1 for row in rows if row.get("result") == "LOSS")},
-            decision={"strictly_before_cutoff": True, "query_scope": "completed WIN/LOSS only"})
-    return rows
-
+            cur.close()
+        _guardian_formula_trace(
+            "historical.candidate_filter", "sql_candidate_selection",
+            inputs={"symbol": symbol, "side": side, "timeframe": timeframe,
+                    "start_time_exclusive": start_time},
+            parameters={"lookback_limit": HISTORICAL_LOOKBACK,
+                        "result_filter": ["WIN", "LOSS"], "status_filter": "COMPLETED",
+                        "setup_features_required": True},
+            outputs={"candidate_count": len(rows),
+                     "candidate_ids_sample": [row.get("id") for row in rows[:50]],
+                     "candidate_id_fingerprint": data_fingerprint([row.get("id") for row in rows])},
+            decision={"strict_past_only": True,
+                      "candidate_ids_not_shown_after_first_50": max(0, len(rows) - 50)},
+        )
+        return rows
     except Exception as exc:
-
+        _guardian_formula_trace(
+            "historical.candidate_filter", "sql_candidate_selection_error",
+            inputs={"symbol": symbol, "side": side, "timeframe": timeframe},
+            outputs={"error_type": type(exc).__name__},
+            decision={"query_succeeded": False}, status="error",
+        )
         print(f"Fast Historical Filter Error: {exc}")
-
         return []
-
-
-
 
 
 @trace_function("historical.similarity_rank")
