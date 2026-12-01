@@ -141,3 +141,9 @@ def claim_issue_notification(issue_id: str, cooldown_hours: int = 6) -> bool:
             (issue_id, cooldown_hours),
         ).fetchone()
     return row is not None
+
+
+def release_issue_notification(issue_id: str) -> None:
+    """Allow retry when Telegram delivery failed."""
+    with _connect() as conn:
+        conn.execute("DELETE FROM guardian_notification_log WHERE issue_id=%s", (issue_id,))
