@@ -120,15 +120,37 @@ def audit_source(source: str) -> dict[str, Any]:
     }
 
 
+def validate_trace_coverage(report: dict[str, Any], *, fail_on_uninstrumented: bool = False) -> list[str]:
+    """Return policy violations; partial/boundary coverage remains visible but honest."""
+    violations = []
+    counts = report.get("counts", {})
+    if fail_on_uninstrumented and counts.get("not_instrumented", 0) > 0:
+        names = [item["function"] for item in report.get("functions", [])
+                 if item.get("trace_level") == "NOT_INSTRUMENTED"]
+        violations.append(
+            "New/uninstrumented calculation functions require explicit trace coverage: "
+            + ", ".join(names[:30])
+        )
+    return violations
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", nargs="?", default="../main.py",
                         help="Path to Trading-AII main.py (default: ../main.py)")
     parser.add_argument("--json", action="store_true", help="Print machine-readable JSON")
+    parser.add_argument("--fail-on-uninstrumented", action="store_true",
+                        help="Fail CI if a calculation function has no direct trace coverage")
     args = parser.parse_args()
     report = audit_source(Path(args.source).read_text(encoding="utf-8"))
+    violations = validate_trace_coverage(
+        report, fail_on_uninstrumented=args.fail_on_uninstrumented
+    )
     if args.json:
+        report["policy_violations"] = violations
         print(json.dumps(report, indent=2))
+        if violations:
+            raise SystemExit(1)
         return
     print("Trading-AII calculation trace coverage")
     print(json.dumps(report["counts"], indent=2))
@@ -137,6 +159,12 @@ def main() -> None:
         owner = f' [aggregated by {item["aggregation_owner"]}]' if item["aggregation_owner"] else ""
         print(f'{item["trace_level"]:24} {item["function"]} (line {item["line"]}){owner}')
     print("No function is marked as fully audited by this inventory.")
+    if violations:
+        for violation in violations:
+            print("POLICY FAILURE:", violation)
+        raise SystemExit(1)
+    if args.fail_on_uninstrumented:
+        print("Coverage policy passed: no calculation function is completely uninstrumented.")
 
 
 if __name__ == "__main__":
