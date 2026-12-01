@@ -1,6 +1,10 @@
 """Trace helpers to be called at each real calculation boundary in Trading-AII."""
 from __future__ import annotations
 
+import contextvars
+import functools
+import hashlib
+import inspect
 import json
 import logging
 import math
@@ -161,15 +165,86 @@ def trace_step(
         ))
 
 
+_ACTIVE_TRACE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "guardian_active_trace_id", default=None
+)
+
+
+def _trace_summary(value: Any, key: str = "", depth: int = 0) -> Any:
+    """Bound trace payload size while retaining shape, count and fingerprints."""
+    if depth > 5:
+        return {"type": type(value).__name__, "trace_completeness": "HASH_ONLY"}
+    if hasattr(value, "to_json") and hasattr(value, "columns"):
+        try:
+            raw = value.to_json(orient="split", date_format="iso").encode("utf-8")
+            return {
+                "type": type(value).__name__,
+                "row_count": int(len(value)),
+                "columns": [str(x) for x in value.columns],
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "trace_completeness": "HASH_ONLY",
+            }
+        except Exception:
+            return {"type": type(value).__name__, "trace_completeness": "INCOMPLETE"}
+    if hasattr(value, "tobytes") and hasattr(value, "shape") and hasattr(value, "dtype"):
+        try:
+            raw = value.tobytes()
+            return {
+                "type": type(value).__name__,
+                "shape": list(value.shape),
+                "dtype": str(value.dtype),
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "element_count": int(value.size),
+                "trace_completeness": "HASH_ONLY",
+            }
+        except Exception:
+            return {"type": type(value).__name__, "trace_completeness": "INCOMPLETE"}
+    if isinstance(value, dict):
+        if len(value) > 100:
+            raw = json.dumps(_safe_value(value), sort_keys=True, default=str).encode("utf-8")
+            return {"key_count": len(value), "sha256": hashlib.sha256(raw).hexdigest(),
+                    "trace_completeness": "HASH_ONLY"}
+        return {str(k): _trace_summary(v, str(k), depth + 1) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        if len(value) > 100:
+            raw = json.dumps(_safe_value(value), sort_keys=True, default=str).encode("utf-8")
+            return {"item_count": len(value), "sha256": hashlib.sha256(raw).hexdigest(),
+                    "trace_completeness": "HASH_ONLY"}
+        return [_trace_summary(v, key, depth + 1) for v in value]
+    return _safe_value(value, key)
+
+
 def trace_function(component: str):
-    """Coarse entry/exit decorator; deliberately does not serialize function arguments."""
+    """Record bounded function inputs/outputs without changing the return value.
+
+    This is a function-boundary trace, not a claim that internal formula steps
+    have been captured. A shared context ID correlates nested decorated calls.
+    """
     def decorate(func):
+        signature = inspect.signature(func)
+
+        @functools.wraps(func)
         def wrapped(*args, **kwargs):
-            trace_id = kwargs.pop("_guardian_trace_id", None) or new_trace_id()
-            with trace_step(component=component, operation=func.__qualname__,
-                            trace_id=trace_id):
-                return func(*args, **kwargs)
-        wrapped.__name__ = getattr(func, "__name__", "wrapped")
-        wrapped.__doc__ = func.__doc__
+            trace_id = kwargs.pop("_guardian_trace_id", None) or _ACTIVE_TRACE_ID.get() or new_trace_id()
+            token = _ACTIVE_TRACE_ID.set(trace_id)
+            try:
+                try:
+                    bound = signature.bind_partial(*args, **kwargs)
+                    inputs = {name: _trace_summary(value, name) for name, value in bound.arguments.items()}
+                except Exception:
+                    inputs = {"argument_count": len(args), "keyword_names": sorted(kwargs)}
+                with trace_step(
+                    component=component, operation=func.__qualname__,
+                    trace_id=trace_id, inputs=inputs,
+                ) as ctx:
+                    result = func(*args, **kwargs)
+                    ctx["outputs"] = {"return": _trace_summary(result, "return")}
+                    ctx["data_quality"] = {
+                        "trace_completeness": "BOUNDARY_ONLY",
+                        "intermediate_formula_values_captured": False,
+                    }
+                    return result
+            finally:
+                _ACTIVE_TRACE_ID.reset(token)
         return wrapped
     return decorate
