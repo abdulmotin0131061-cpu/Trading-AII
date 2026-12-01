@@ -5,7 +5,7 @@ import os
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-from .audit_store import initialize_database, _connect, claim_issue_notification, release_issue_notification
+from .audit_store import initialize_database, _connect, claim_issue_notification, release_issue_notification, last_sent_daily_report_day
 from .analysis import analyze_recent_events, format_diagnosis
 from .issue_tracker import record_issue
 from .notifications import send_telegram
@@ -82,9 +82,7 @@ def run_once():
 
 def run_forever():
     initialize_database()
-    with _connect() as conn:
-        row = conn.execute("SELECT MAX(report_date) FROM guardian_daily_reports").fetchone()
-    last_report_day = row[0] if row and row[0] else None
+    last_report_day = last_sent_daily_report_day()
     while True:
         try:
             process_telegram_commands()
@@ -92,11 +90,15 @@ def run_forever():
             now = datetime.now(TZ)
             # Send any missing previous-day report after Dhaka midnight,
             # including after a worker restart or a short outage.
-            report_day = now.date() - timedelta(days=1)
-            if last_report_day is None or report_day > last_report_day:
-                report = build_daily_report(report_day)
+            target_report_day = now.date() - timedelta(days=1)
+            next_report_day = (
+                last_report_day + timedelta(days=1)
+                if last_report_day is not None else target_report_day
+            )
+            if next_report_day <= target_report_day:
+                report = build_daily_report(next_report_day)
                 if send_daily_report(report):
-                    last_report_day = report_day
+                    last_report_day = next_report_day
         except Exception:
             logger.exception("Guardian worker cycle failed")
         time.sleep(max(10, int(os.getenv("GUARDIAN_POLL_SECONDS", "60"))))
