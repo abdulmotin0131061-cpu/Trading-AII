@@ -16,6 +16,10 @@ class DailyReportTests(unittest.TestCase):
             "issue_counts": [],
             "top_errors": [],
             "trading_performance": {},
+            "purpose_inventories": [{
+                "source_path": "main.py", "function_count": 80,
+                "runtime_observed_count": 22, "not_seen_in_window_count": 58,
+            }],
             "latest_system_health": {
                 "status": "warning",
                 "checks": {
@@ -34,6 +38,9 @@ class DailyReportTests(unittest.TestCase):
         self.assertIn("Trace writer: warning", message)
         self.assertIn("queue 1800/2000", message)
         self.assertIn("dropped 3", message)
+        self.assertIn("main.py", message)
+        self.assertIn("80", message)
+        self.assertIn("22", message)
 
 
 if __name__ == "__main__":
