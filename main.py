@@ -1722,12 +1722,22 @@ def _wilder_adx_components(df, period=14):
     plus_sm = float(np.sum(plus_dm[:period]))
 
     minus_sm = float(np.sum(minus_dm[:period]))
-
-
+    _guardian_formula_trace(
+        "indicator.adx.wilder_components", "initial_wilder_smoothing_sums",
+        parameters={"period": period, "initial_window": "first_period_observations"},
+        intermediates={"initial_true_range_sum": atr_sm,
+                       "initial_plus_dm_sum": plus_sm,
+                       "initial_minus_dm_sum": minus_sm},
+        decision={"initial_atr_positive": atr_sm > 0},
+    )
 
     dx_values, plus_di_values, minus_di_values = [], [], []
     atr_sm_values, plus_sm_values, minus_sm_values = [], [], []
+    zero_atr_skips = 0
+    zero_directional_total = 0
+    smoothing_iterations = 0
     for i in range(period, len(tr)):
+        smoothing_iterations += 1
 
         atr_sm = atr_sm - atr_sm / period + tr[i]
 
@@ -1738,7 +1748,7 @@ def _wilder_adx_components(df, period=14):
         plus_sm_values.append(plus_sm)
         minus_sm_values.append(minus_sm)
         if atr_sm <= 0:
-
+            zero_atr_skips += 1
             continue
 
 
@@ -1749,6 +1759,8 @@ def _wilder_adx_components(df, period=14):
 
         total = plus_di + minus_di
 
+        if total <= 0:
+            zero_directional_total += 1
         dx = 100.0 * abs(plus_di - minus_di) / total if total > 0 else 0.0
 
 
@@ -1787,8 +1799,15 @@ def _wilder_adx_components(df, period=14):
                        "minus_di_values": np.asarray(minus_di_values),
                        "smoothed_true_range": np.asarray(atr_sm_values),
                        "smoothed_plus_dm": np.asarray(plus_sm_values),
-                       "smoothed_minus_dm": np.asarray(minus_sm_values)},
-        outputs={"adx": result[0], "plus_di": result[1], "minus_di": result[2]})
+                       "smoothed_minus_dm": np.asarray(minus_sm_values),
+                       "initial_adx_mean": adx_initial_mean,
+                       "adx_smoothing_updates": adx_smoothing_updates},
+        outputs={"adx": result[0], "plus_di": result[1], "minus_di": result[2]},
+        data_quality={"smoothing_iterations": smoothing_iterations,
+                      "zero_atr_skips": zero_atr_skips,
+                      "zero_directional_total_count": zero_directional_total,
+                      "valid_dx_count": len(dx_values),
+                      "valid_di_count": len(plus_di_values)})
     return result
 
 
