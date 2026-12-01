@@ -113,3 +113,29 @@ def build_purpose_map(source: str, runtime_events: list[dict[str, Any]] | None =
             "Static call edges do not prove runtime execution order.",
         ],
     }
+
+
+def main() -> None:
+    import argparse
+    import json
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", nargs="?", default="../main.py",
+                        help="Trading-AII source file to inventory")
+    parser.add_argument("--json", action="store_true", help="Emit full JSON dependency map")
+    args = parser.parse_args()
+    report = build_purpose_map(Path(args.source).read_text(encoding="utf-8"))
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return
+    print("Trading-AII purpose and dependency inventory")
+    print("Functions:", report["function_count"])
+    print("Dependency edges:", report["dependency_edge_count"])
+    print("Certainty:", report["semantic_certainty"])
+    for item in report["functions"]:
+        print(f'{item["line_start"]:5} {item["purpose_category"]:28} {item["function"]}')
+
+
+if __name__ == "__main__":
+    main()
