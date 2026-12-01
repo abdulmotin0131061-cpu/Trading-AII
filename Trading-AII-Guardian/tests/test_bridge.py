@@ -36,6 +36,29 @@ class GuardianBridgeTests(unittest.TestCase):
         self.assertEqual(event.data_quality["trace_completeness"], "BOUNDARY_ONLY")
         self.assertFalse(event.data_quality["intermediate_formula_values_captured"])
 
+    def test_nested_boundary_traces_share_trace_id_and_redact_api_key(self):
+        def inner(api_key):
+            return {"ok": True}
+
+        def outer(trace_id):
+            return inner("private-api-key")
+
+        with patch("guardian.trace.emit_event") as emit:
+            wrapped = trace_function("test.outer")(outer)
+            nested = trace_function("test.inner")(inner)
+            # Bind the nested wrapper in the outer function's global lookup.
+            globals()["inner"] = nested
+            try:
+                self.assertEqual(wrapped("trace-correlation-id"), {"ok": True})
+            finally:
+                globals()["inner"] = inner
+
+        events = [call.args[0] for call in emit.call_args_list]
+        self.assertEqual(len(events), 2)
+        self.assertEqual(events[0].trace_id, "trace-correlation-id")
+        self.assertEqual(events[1].trace_id, "trace-correlation-id")
+        self.assertEqual(events[1].inputs["api_key"], "[REDACTED]")
+
     def test_record_stage_is_observational(self):
         with patch("guardian.bridge.emit_event") as emit:
             event_id = record_stage(
