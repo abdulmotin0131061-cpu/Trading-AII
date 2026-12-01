@@ -1,7 +1,10 @@
 import unittest
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from guardian.backtest import FEATURE_NAMES, run_walk_forward
+from guardian import backtest
+from guardian.backtest import FEATURE_NAMES, run_walk_forward, run_source_walk_forward
 
 
 def row(i, result):
