@@ -18,6 +18,8 @@ from .issue_commands import process_telegram_commands
 from .issue_tracker import has_new_evidence_since_user_action
 from .health import check_health, health_findings
 from .root_cause import investigate_issue
+from .bridge import record_stage
+from .events import new_trace_id
 
 TZ = ZoneInfo("Asia/Dhaka")
 logger = logging.getLogger("trading_aii_guardian.runner")
@@ -43,7 +45,15 @@ def run_once():
     if now_monotonic - _last_health_poll_monotonic >= 300:
         _last_health_poll_monotonic = now_monotonic
         try:
-            findings.extend(health_findings(check_health()))
+            health_report = check_health()
+            record_stage(
+                trace_id=new_trace_id(), component="system.health",
+                operation="periodic_health_check",
+                outputs=health_report,
+                decision={"health_status": health_report.get("status")},
+                status="ok",
+            )
+            findings.extend(health_findings(health_report))
         except Exception:
             logger.exception("Guardian health check failed")
     events = _recent_events()
