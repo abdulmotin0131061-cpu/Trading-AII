@@ -59,12 +59,22 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         inputs = event.get("inputs") or {}
         occurred = event.get("occurred_at")
+        score = _number(inputs.get("indicator_confidence"))
+        score_band = (
+            "LOW_SCORE_BELOW_40" if score is not None and score < 40 else
+            "MEDIUM_SCORE_40_TO_59" if score is not None and score < 60 else
+            "HIGH_SCORE_60_PLUS" if score is not None else None
+        )
         outcomes.append({
             "result": result,
             "symbol": event.get("symbol") or inputs.get("symbol"),
             "side": inputs.get("side"),
             "timeframe": event.get("timeframe") or inputs.get("timeframe"),
             "market_condition": inputs.get("market_condition") or outputs.get("market_condition"),
+            "signal_score": score,
+            "signal_score_band": score_band,
+            "ml_status": inputs.get("ml_status"),
+            "historical_evidence_status": inputs.get("historical_evidence_status"),
             "occurred_at": occurred,
             "entry_time": inputs.get("entry_time") or occurred,
             "stake": _number(inputs.get("stake")),
@@ -137,6 +147,12 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
     summary["by_direction"] = _bucket(outcomes, "side")
     summary["by_timeframe"] = _bucket(outcomes, "timeframe")
     summary["by_market_condition"] = _bucket(outcomes, "market_condition")
+    summary["by_signal_score_band"] = _bucket(outcomes, "signal_score_band")
+    summary["by_ml_status"] = _bucket(outcomes, "ml_status")
+    summary["by_historical_evidence_status"] = _bucket(outcomes, "historical_evidence_status")
+    summary["signal_score_note"] = (
+        "The source bot's indicator confidence is a directional score, not a calibrated win probability."
+    )
     summary["by_strategy"] = _bucket(outcomes, "strategy")
     summary["by_dhaka_time_bucket"] = _bucket(outcomes, "dhaka_hour_bucket")
     minimum_segment_sample = 5
@@ -161,6 +177,8 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
         "outcomes_missing_symbol": sum(1 for x in outcomes if not x["symbol"]),
         "outcomes_missing_side": sum(1 for x in outcomes if not x["side"]),
         "outcomes_missing_timestamp": sum(1 for x in outcomes if not x["occurred_at"]),
+        "outcomes_missing_market_condition": sum(1 for x in outcomes if not x["market_condition"]),
+        "outcomes_missing_signal_score": sum(1 for x in outcomes if x["signal_score"] is None),
         "monetary_return_coverage": round(sum(1 for x in pnl_values if x is not None) / len(outcomes), 4) if outcomes else 0.0,
     }
     return summary
