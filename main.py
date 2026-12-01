@@ -1569,10 +1569,20 @@ def _wilder_rsi_series(prices, period=14):
 
 
 
-    rsi = rsi.where(~(avg_loss.eq(0) & avg_gain.gt(0)), 100.0)
-
-    rsi = rsi.where(~(avg_loss.eq(0) & avg_gain.eq(0)), 50.0)
-
+    rsi_before_edge_cases = rsi.copy()
+    no_loss_gain = avg_loss.eq(0) & avg_gain.gt(0)
+    no_loss_no_gain = avg_loss.eq(0) & avg_gain.eq(0)
+    rsi = rsi.where(~no_loss_gain, 100.0)
+    rsi = rsi.where(~no_loss_no_gain, 50.0)
+    _guardian_formula_trace("indicator.rsi.wilder_series", "wilder_rsi_formula",
+        inputs={"close": prices}, parameters={"period": period, "alpha": 1 / period, "adjust": False},
+        intermediates={"deltas": deltas, "gains": gains, "losses": losses, "avg_gain": avg_gain,
+                       "avg_loss": avg_loss, "relative_strength": rs,
+                       "rsi_before_edge_cases": rsi_before_edge_cases,
+                       "zero_loss_positive_gain_mask": no_loss_gain,
+                       "zero_loss_zero_gain_mask": no_loss_no_gain},
+        outputs={"rsi": rsi},
+        data_quality={"edge_case_overrides_applied": int(no_loss_gain.sum() + no_loss_no_gain.sum())})
     return rsi
 
 
@@ -1617,9 +1627,11 @@ def _wilder_adx_components(df, period=14):
     plus_dm = np.where((up > down) & (up > 0), up, 0.0)
 
     minus_dm = np.where((down > up) & (down > 0), down, 0.0)
-
-
-
+    _guardian_formula_trace("indicator.adx.wilder_components", "true_range_and_directional_movement",
+        inputs={"high": high, "low": low, "close": close}, parameters={"period": period},
+        intermediates={"previous_close": prev_close, "true_range": tr, "up_move": up,
+                       "down_move": down, "plus_directional_movement": plus_dm,
+                       "minus_directional_movement": minus_dm})
     atr_sm = float(np.sum(tr[:period]))
 
     plus_sm = float(np.sum(plus_dm[:period]))
@@ -1667,11 +1679,15 @@ def _wilder_adx_components(df, period=14):
 
 
     if len(dx_values) < period:
-
+        _guardian_formula_trace("indicator.adx.wilder_components", "adx_insufficient_dx",
+            parameters={"period": period},
+            intermediates={"dx_values": np.asarray(dx_values),
+                           "plus_di_values": np.asarray(plus_di_values),
+                           "minus_di_values": np.asarray(minus_di_values)},
+            decision={"required_dx_values": period, "available_dx_values": len(dx_values),
+                      "accepted": False},
+            outputs={"adx": None, "plus_di": None, "minus_di": None})
         return (np.nan, np.nan, np.nan)
-
-
-
     adx = float(np.mean(dx_values[:period]))
 
     for value in dx_values[period:]:
@@ -1680,7 +1696,14 @@ def _wilder_adx_components(df, period=14):
 
 
 
-    return (adx, float(plus_di_values[-1]), float(minus_di_values[-1]))
+    result = (adx, float(plus_di_values[-1]), float(minus_di_values[-1]))
+    _guardian_formula_trace("indicator.adx.wilder_components", "wilder_adx_smoothing",
+        parameters={"period": period},
+        intermediates={"dx_values": np.asarray(dx_values),
+                       "plus_di_values": np.asarray(plus_di_values),
+                       "minus_di_values": np.asarray(minus_di_values)},
+        outputs={"adx": result[0], "plus_di": result[1], "minus_di": result[2]})
+    return result
 
 
 
@@ -1706,8 +1729,13 @@ def _atr_series(df, period=14):
         axis=1,
 
     ).max(axis=1)
-
-    return tr, tr.rolling(period).mean()
+    atr = tr.rolling(period).mean()
+    _guardian_formula_trace("indicator.atr.series", "true_range_and_simple_atr",
+        inputs={"high": df["high"], "low": df["low"], "close": df["close"]},
+        parameters={"period": period, "rolling_window": period},
+        intermediates={"previous_close": prev_close, "true_range": tr},
+        outputs={"atr": atr})
+    return tr, atr
 
 
 
@@ -1743,12 +1771,15 @@ def indicator_trend(df):
     s20, s50 = float(sma20.iloc[-1]), float(sma50.iloc[-1])
 
     p20, p50 = float(sma20.iloc[-2]), float(sma50.iloc[-2])
-
-
-
     bullish = price > s20 and s20 > s50 and s20 >= p20 and s50 >= p50
-
     bearish = price < s20 and s20 < s50 and s20 <= p20 and s50 <= p50
+    _guardian_formula_trace("indicator.trend", "sma20_sma50_alignment",
+        inputs={"latest_close": price}, parameters={"sma_fast": 20, "sma_slow": 50},
+        intermediates={"sma20_current": s20, "sma50_current": s50,
+                       "sma20_previous": p20, "sma50_previous": p50,
+                       "price_above_sma20": price > s20, "sma20_above_sma50": s20 > s50,
+                       "sma20_non_decreasing": s20 >= p20, "sma50_non_decreasing": s50 >= p50},
+        decision={"bullish_alignment": bullish, "bearish_alignment": bearish})
 
 
 
@@ -1889,10 +1920,13 @@ def indicator_bollinger(df):
     price = float(close.iloc[-1])
 
     upper, lower = m + 2 * s, m - 2 * s
-
     width = max(upper - lower, 1e-12)
-
     position = (price - lower) / width
+    _guardian_formula_trace("indicator.bollinger", "bollinger_band_formula",
+        inputs={"close": close}, parameters={"period": 20, "standard_deviation_multiplier": 2, "ddof": 0},
+        intermediates={"middle_band": mid, "rolling_std": std, "middle_latest": m,
+                       "std_latest": s, "band_width": width},
+        outputs={"upper": upper, "lower": lower, "position": position, "latest_price": price})
 
 
 
@@ -1964,9 +1998,11 @@ def indicator_volume(df):
 
 
     ratio = current / avg
-
-
-
+    _guardian_formula_trace("indicator.volume", "volume_expansion_ratio",
+        inputs={"volume": volume}, parameters={"average_period": 20, "expansion_threshold": 1.5},
+        intermediates={"rolling_average": avg, "current_volume": current},
+        outputs={"volume_ratio": ratio},
+        decision={"expansion_threshold_passed": ratio >= 1.5})
     if ratio < 1.5:
 
         return _opinion("HOLD", 0.0, f"No significant volume expansion ({ratio:.2f}x)"), ratio
@@ -2025,9 +2061,13 @@ def indicator_adx(df):
 
 
     gap = abs(plus_di - minus_di) / max(plus_di + minus_di, 1e-12)
-
-
-
+    _guardian_formula_trace("indicator.adx", "adx_directional_strength_gate",
+        inputs={"adx": adx, "plus_di": plus_di, "minus_di": minus_di},
+        parameters={"minimum_trend_strength": 20, "directional_signal_threshold": 25},
+        intermediates={"directional_gap": gap},
+        decision={"weak_trend": adx < 20,
+                  "bullish_condition": adx >= 25 and plus_di > minus_di,
+                  "bearish_condition": adx >= 25 and minus_di > plus_di})
     if adx >= 25 and plus_di > minus_di:
 
         return _opinion("BUY", min(1.0, 0.60 + gap), f"+DI above -DI; ADX {adx:.1f}"), adx, plus_di, minus_di
@@ -2066,8 +2106,13 @@ def indicator_ema(df):
 
 
     diff = float(ema5.iloc[-1] - ema13.iloc[-1])
-
     prev = float(ema5.iloc[-2] - ema13.iloc[-2])
+    _guardian_formula_trace("indicator.ema", "ema_cross_formula",
+        inputs={"close": close}, parameters={"fast_span": 5, "slow_span": 13, "adjust": False},
+        intermediates={"ema5": ema5, "ema13": ema13},
+        outputs={"current_spread": diff, "previous_spread": prev,
+                 "bullish_cross": diff > 0 and prev <= 0,
+                 "bearish_cross": diff < 0 and prev >= 0})
 
 
 
@@ -2123,9 +2168,14 @@ def indicator_macd(df):
 
 
     current, previous = float(hist.iloc[-1]), float(hist.iloc[-2])
-
-
-
+    _guardian_formula_trace("indicator.macd", "macd_histogram_formula",
+        inputs={"close": close},
+        parameters={"fast_span": 12, "slow_span": 26, "signal_span": 9, "adjust": False},
+        intermediates={"ema12": ema12, "ema26": ema26, "macd_line": macd,
+                       "signal_line": signal, "histogram": hist},
+        outputs={"current_histogram": current, "previous_histogram": previous,
+                 "bullish_cross": current > 0 and previous <= 0,
+                 "bearish_cross": current < 0 and previous >= 0})
     if current > 0:
 
         strength = 1.0 if previous <= 0 else (0.72 if current > previous else 0.62)
@@ -2182,9 +2232,12 @@ def indicator_vwap(df):
     price = float(df["close"].iloc[-1])
 
     distance = (price - vwap) / max(abs(vwap), 1e-12)
-
-
-
+    _guardian_formula_trace("indicator.vwap", "volume_weighted_average_price",
+        inputs={"high": df["high"], "low": df["low"], "close": df["close"], "volume": volume},
+        parameters={"typical_price_formula": "(high + low + close) / 3"},
+        intermediates={"typical_price": typical, "volume_sum": total,
+                       "weighted_price_sum": float((typical * volume).sum())},
+        outputs={"vwap": vwap, "latest_price": price, "relative_distance": distance})
     if price > vwap:
 
         return _opinion("BUY", min(1.0, 0.60 + abs(distance) * 20), "Price above VWAP"), vwap, distance
@@ -2279,8 +2332,17 @@ def indicator_candle(df):
 
 
     bullish = bullish_pin or bullish_engulfing or morning_star
-
     bearish = bearish_pin or bearish_engulfing or evening_star
+    _guardian_formula_trace("indicator.candle", "three_candle_pattern_rules",
+        inputs={"last_three_candles": rows},
+        intermediates={"body_latest": body3, "range_latest": range3,
+                       "upper_wick": upper3, "lower_wick": lower3,
+                       "body_previous": body2, "first_body": first_body,
+                       "doji": doji, "bullish_pin": bullish_pin, "bearish_pin": bearish_pin,
+                       "bullish_engulfing": bullish_engulfing,
+                       "bearish_engulfing": bearish_engulfing,
+                       "morning_star": morning_star, "evening_star": evening_star},
+        decision={"bullish_pattern": bullish, "bearish_pattern": bearish})
 
     strength = min(1.0, 0.65 + body3 / range3 * 0.35)
 
@@ -2334,9 +2396,10 @@ def indicator_atr_context(df):
 
 
     ratio = tr_now / atr_now
-
-
-
+    _guardian_formula_trace("indicator.atr_context", "atr_volatility_ratio",
+        inputs={"latest_true_range": tr_now, "latest_atr": atr_now},
+        parameters={"period": 14, "high_ratio_threshold": 2.5, "low_ratio_threshold": 0.35},
+        outputs={"true_range_to_atr_ratio": ratio})
     if ratio > 2.5:
 
         state, reason = "HIGH", "Current true range is unusually large"
