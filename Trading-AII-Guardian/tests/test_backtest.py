@@ -33,6 +33,16 @@ class WalkForwardTests(unittest.TestCase):
         self.assertEqual(report["rejected_rows"], 1)
         self.assertEqual(report["status"], "COMPLETED_OUT_OF_SAMPLE_EVALUATION")
 
+    def test_timezone_offsets_are_normalized_before_chronological_sort(self):
+        records = [row(i, "WIN" if i % 2 == 0 else "LOSS") for i in range(60)]
+        # The same instants expressed with different offsets must sort by UTC,
+        # not by their raw ISO-8601 string representation.
+        records[0]["start_time"] = "2026-01-01T01:00:00+02:00"
+        records[1]["start_time"] = "2025-12-31T23:30:00+00:00"
+        report = run_walk_forward(records, min_train=30, test_window=10, max_folds=2)
+        self.assertEqual(report["status"], "COMPLETED_OUT_OF_SAMPLE_EVALUATION")
+        self.assertEqual(report["folds"][0]["train_end"], "2025-12-31T23:30:00+00:00")
+
     def test_training_only_class_diversity_is_required(self):
         records = [row(i, "WIN") for i in range(80)]
         report = run_walk_forward(records, min_train=30, test_window=10, max_folds=2)
