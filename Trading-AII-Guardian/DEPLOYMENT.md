@@ -24,3 +24,24 @@ and does not deploy code.
 
 No cloud host, database, or Telegram credentials are provisioned by this repo.
 No deployment has been triggered automatically.
+
+## Independent watchdog process
+
+Run a **second process/service** using the same dedicated Guardian database and
+Guardian Telegram bot credentials. Override the container command with:
+
+```bash
+python -m guardian.watchdog
+```
+
+The main worker writes `worker_heartbeat_at` to Guardian PostgreSQL. The
+watchdog checks it every `GUARDIAN_WATCHDOG_POLL_SECONDS` (default 30 seconds)
+and alerts if it is older than `GUARDIAN_WATCHDOG_STALE_SECONDS` (default
+180 seconds). It sends one alert per outage and a recovery message after the
+worker resumes. Keep this watchdog in a separate service/process; running it
+inside the same worker cannot detect that worker's death.
+
+The watchdog depends on the Guardian database and Telegram being reachable.
+If the Guardian database itself is unavailable, it logs that limitation; a
+separate external uptime monitor is still recommended for database/network
+outages. It does not auto-restart or modify the Trading-AII signal bot.
