@@ -11,9 +11,25 @@ from collections import Counter, defaultdict
 from typing import Any
 
 
+def _owned_nodes(root: ast.AST) -> list[ast.AST]:
+    """Walk one function body without attributing nested scopes to its parent."""
+    result = []
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        result.append(node)
+        for child in ast.iter_child_nodes(node):
+            if child is not root and isinstance(
+                child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+            ):
+                continue
+            stack.append(child)
+    return result
+
+
 def _called_names(node: ast.AST) -> set[str]:
     names = set()
-    for child in ast.walk(node):
+    for child in _owned_nodes(node):
         if isinstance(child, ast.Call):
             fn = child.func
             if isinstance(fn, ast.Name):
@@ -82,9 +98,9 @@ def build_purpose_map(source: str, runtime_events: list[dict[str, Any]] | None =
                 "calls": calls,
                 "branch_count": sum(
                     isinstance(x, (ast.If, ast.For, ast.While, ast.Try, ast.Match))
-                    for x in ast.walk(node)
+                    for x in _owned_nodes(node)
                 ),
-                "return_count": sum(isinstance(x, ast.Return) for x in ast.walk(node)),
+                "return_count": sum(isinstance(x, ast.Return) for x in _owned_nodes(node)),
             }
             self.scope.append(node.name)
             self.generic_visit(node)
