@@ -586,7 +586,7 @@ def _guardian_compact(value):
 
 def _guardian_formula_trace(component, operation, *, inputs=None, parameters=None,
                             intermediates=None, outputs=None, decision=None,
-                            data_quality=None, status="ok"):
+                            data_quality=None, status="ok", symbol=None):
     """Best-effort formula-step audit. It cannot alter the trading result."""
     if not GUARDIAN_OBSERVER_AVAILABLE:
         return
@@ -596,7 +596,7 @@ def _guardian_formula_trace(component, operation, *, inputs=None, parameters=Non
     try:
         record_stage(
             trace_id=trace_id, component=component, operation=operation,
-            symbol=get_active_symbol(), timeframe=get_active_timeframe() or TIMEFRAME,
+            symbol=symbol or get_active_symbol(), timeframe=get_active_timeframe() or TIMEFRAME,
             inputs=_guardian_compact(inputs or {}),
             parameters=_guardian_compact(parameters or {}),
             intermediates=_guardian_compact(intermediates or {}),
@@ -3707,83 +3707,64 @@ def ml_predict(symbol, side, features):
 
 @trace_function("ml.retrain_scheduler")
 def maybe_retrain_ml_models(now):
-
-    """
-
-    Retrains at most one (symbol, side) model per call, gated by
-
-    ML_RETRAIN_COOLDOWN_MINUTES, so retraining cost is spread out over
-
-    time.
-
-    """
-
+    """Retrain at most one due market/side model, preserving the cooldown rule."""
     if not ML_ENABLED:
-
+        _guardian_formula_trace("ml.retrain_scheduler", "ml_disabled_gate",
+            inputs={"ml_enabled": ML_ENABLED}, decision={"training_started": False})
         return
 
+    cooldown_skips = []
+    for symbol in SYMBOLS:
+        for side in ("BUY", "SELL"):
+            key = (symbol, side)
+            last_attempt = _ml_last_train_attempt.get(key)
+            if (last_attempt is not None
+                    and (now - last_attempt).total_seconds() < ML_RETRAIN_COOLDOWN_MINUTES * 60):
+                remaining_seconds = ML_RETRAIN_COOLDOWN_MINUTES * 60 - (now - last_attempt).total_seconds()
+                cooldown_skips.append({"symbol": symbol, "side": side,
+                                        "last_attempt": last_attempt,
+                                        "remaining_cooldown_seconds": max(0.0, remaining_seconds)})
+                continue
 
+            _ml_last_train_attempt[key] = now
+            _guardian_formula_trace("ml.retrain_scheduler", "retraining_eligibility_gate",
+                inputs={"symbol": symbol, "side": side, "now": now,
+                        "last_attempt": last_attempt},
+                parameters={"cooldown_minutes": ML_RETRAIN_COOLDOWN_MINUTES},
+                intermediates={"prior_cooldown_skips": cooldown_skips},
+                decision={"eligible": True, "selected_market_side": [symbol, side]},
+                symbol=symbol)
+            outcome = _train_ml_model(symbol, side, now)
+            if GUARDIAN_OBSERVER_AVAILABLE:
+                record_stage(
+                    trace_id=new_signal_trace_id(), component="ml.training",
+                    operation="train_market_side_model", symbol=symbol,
+                    inputs={"side": side, "as_of": str(now),
+                            "training_sample_limit": ML_TRAIN_HISTORY_LIMIT},
+                    parameters={"iterations": ML_TRAIN_ITERATIONS, "learning_rate": ML_LEARNING_RATE,
+                                "l2_regularization": ML_L2_REG},
+                    outputs=outcome,
+                    data_quality={"metric_scope": "in-sample training only",
+                                  "out_of_sample_validation": "not yet implemented",
+                                  "trace_completeness": "INCOMPLETE"},
+                )
+            cache_invalidated = outcome.get("status") == "TRAINED"
+            if cache_invalidated:
+                with _ml_cache_lock:
+                    _ml_model_cache.pop(key, None)
+                print(
+                    f"[ML] Retrained {symbol} {side}: {outcome['samples']} samples, "
+                    f"train_accuracy={outcome.get('train_accuracy', 0):.3f}"
+                )
+            _guardian_formula_trace("ml.retrain_scheduler", "retraining_attempt_result",
+                inputs={"symbol": symbol, "side": side, "cooldown_skips": cooldown_skips},
+                outputs={"training_outcome": outcome, "model_cache_invalidated": cache_invalidated},
+                decision={"one_model_per_call_limit_respected": True}, symbol=symbol)
+            return
 
-    with _ml_train_lock:
-
-        for symbol in SYMBOLS:
-
-            for side in ("BUY", "SELL"):
-
-                key = (symbol, side)
-
-                last_attempt = _ml_last_train_attempt.get(key)
-
-
-
-                if (
-
-                    last_attempt is not None
-
-                    and (now - last_attempt).total_seconds() < ML_RETRAIN_COOLDOWN_MINUTES * 60
-
-                ):
-
-                    continue
-
-
-
-                _ml_last_train_attempt[key] = now
-
-                outcome = _train_ml_model(symbol, side, now)
-                if GUARDIAN_OBSERVER_AVAILABLE:
-                    record_stage(
-                        trace_id=new_signal_trace_id(), component="ml.training",
-                        operation="train_market_side_model", symbol=symbol,
-                        inputs={"side": side, "as_of": str(now),
-                                "training_sample_limit": ML_TRAIN_HISTORY_LIMIT},
-                        parameters={"iterations": ML_TRAIN_ITERATIONS, "learning_rate": ML_LEARNING_RATE,
-                                    "l2_regularization": ML_L2_REG},
-                        outputs=outcome,
-                        data_quality={"metric_scope": "in-sample training only",
-                                      "out_of_sample_validation": "not yet implemented",
-                                      "trace_completeness": "INCOMPLETE"},
-                    )
-                if outcome.get("status") == "TRAINED":
-
-                    with _ml_cache_lock:
-
-                        _ml_model_cache.pop(key, None)
-
-                    print(
-
-                        f"[ML] Retrained {symbol} {side}: {outcome['samples']} samples, "
-
-                        f"train_accuracy={outcome.get('train_accuracy', 0):.3f}"
-
-                    )
-
-
-
-                return  # one model per call keeps retraining bounded
-
-
-
+    _guardian_formula_trace("ml.retrain_scheduler", "no_model_due_for_retraining",
+        inputs={"now": now}, intermediates={"cooldown_skips": cooldown_skips},
+        decision={"training_started": False, "reason": "all_market_side_models_in_cooldown"})
 
 
 # ============================================================
