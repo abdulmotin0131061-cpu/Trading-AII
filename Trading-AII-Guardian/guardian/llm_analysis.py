@@ -55,6 +55,7 @@ def analyze_issue_with_llm(issue: dict) -> str | None:
                 "instructions": instructions,
                 "input": json.dumps(summary, ensure_ascii=False, default=str)[:8000],
                 "max_output_tokens": 900,
+                "store": False,
             },
             timeout=30,
         )
