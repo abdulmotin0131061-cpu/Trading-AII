@@ -87,7 +87,7 @@ def upsert_issue(
 
 
 def update_issue_status(issue_id: str, status: str, note: str | None = None) -> None:
-    allowed = {"open", "investigating", "acknowledged", "resolved", "ignored"}
+    allowed = {"open", "investigating", "acknowledged", "user_reported_fixed", "resolved", "ignored"}
     if status not in allowed:
         raise ValueError(f"Unsupported issue status: {status}")
     with _connect() as conn:
@@ -176,4 +176,39 @@ def save_code_snapshot(repository: str, git_ref: str, commit_sha: str,
             """INSERT INTO guardian_code_snapshots(repository, git_ref, commit_sha, file_manifest)
                VALUES (%s, %s, %s, %s)""",
             (repository, git_ref, commit_sha, Jsonb(file_manifest)),
+        )
+
+
+def get_issue(issue_id: str) -> dict[str, Any] | None:
+    with _connect() as conn:
+        row = conn.execute(
+            """SELECT issue_id, title, severity, status, evidence, user_decisions,
+                      first_seen_at, last_seen_at, resolved_at
+               FROM guardian_issues WHERE issue_id=%s""",
+            (issue_id,),
+        ).fetchone()
+    if not row:
+        return None
+    keys = ("issue_id", "title", "severity", "status", "evidence", "user_decisions",
+            "first_seen_at", "last_seen_at", "resolved_at")
+    return dict(zip(keys, row))
+
+
+def get_runtime_state(state_key: str, default: str = "0") -> str:
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT state_value FROM guardian_runtime_state WHERE state_key=%s",
+            (state_key,),
+        ).fetchone()
+    return row[0] if row else default
+
+
+def set_runtime_state(state_key: str, state_value: str) -> None:
+    with _connect() as conn:
+        conn.execute(
+            """INSERT INTO guardian_runtime_state(state_key, state_value)
+               VALUES (%s, %s)
+               ON CONFLICT(state_key) DO UPDATE
+                 SET state_value=EXCLUDED.state_value, updated_at=NOW()""",
+            (state_key, state_value),
         )
