@@ -3462,9 +3462,19 @@ def maybe_retrain_ml_models(now):
                 _ml_last_train_attempt[key] = now
 
                 outcome = _train_ml_model(symbol, side, now)
-
-
-
+                if GUARDIAN_OBSERVER_AVAILABLE:
+                    record_stage(
+                        trace_id=new_signal_trace_id(), component="ml.training",
+                        operation="train_market_side_model", symbol=symbol,
+                        inputs={"side": side, "as_of": str(now),
+                                "training_sample_limit": ML_TRAIN_HISTORY_LIMIT},
+                        parameters={"iterations": ML_TRAIN_ITERATIONS, "learning_rate": ML_LEARNING_RATE,
+                                    "l2_regularization": ML_L2_REG},
+                        outputs=outcome,
+                        data_quality={"metric_scope": "in-sample training only",
+                                      "out_of_sample_validation": "not yet implemented",
+                                      "trace_completeness": "INCOMPLETE"},
+                    )
                 if outcome.get("status") == "TRAINED":
 
                     with _ml_cache_lock:
@@ -3940,6 +3950,16 @@ def calculate_indicators(values, symbol="EUR/USD", trace_id=None):
     }
 
     result["setup_features"] = build_setup_features(df, result)
+    if GUARDIAN_OBSERVER_AVAILABLE:
+        record_stage(trace_id=trace_id, component="features.setup_normalization",
+                     operation="build_setup_features", symbol=symbol, timeframe=TIMEFRAME,
+                     inputs={"indicator_snapshot": {k: result.get(k) for k in
+                             ("rsi", "adx_val", "bb_position", "vwap", "volume_ratio",
+                              "candle_strength", "trend_strength", "confidence",
+                              "directional_votes")}},
+                     outputs={"setup_features": result["setup_features"]},
+                     data_quality={"trace_completeness": "INCOMPLETE",
+                                   "normalization_intermediates_not_all_captured": True})
     if GUARDIAN_OBSERVER_AVAILABLE:
         record_stage(
             trace_id=trace_id, component="indicator_engine.weighted_aggregation",
@@ -5218,11 +5238,14 @@ def run_scanner():
             record_stage(trace_id=_trace_id, component="evidence.historical",
                          operation="historical_similarity_pipeline", symbol=candidate["symbol"],
                          inputs={"setup_features": candidate["setup_features"], "as_of": str(target_start)},
-                         outputs=historical, data_quality={"lookahead_guard": "start_time < current setup"})
+                         outputs=historical, data_quality={"lookahead_guard": "start_time < current setup",
+                                                   "trace_completeness": "INCOMPLETE",
+                                                   "candidate_distance_rows_captured": False})
             record_stage(trace_id=_trace_id, component="evidence.ml",
                          operation="ml_predict", symbol=candidate["symbol"],
                          inputs={"side": candidate["side"], "features": candidate["setup_features"]},
-                         outputs=ml_result)
+                         outputs=ml_result, data_quality={"trace_completeness": "INCOMPLETE",
+                                                      "model_logit_and_training_gradient_steps_captured": False})
             record_stage(trace_id=_trace_id, component="decision.final",
                          operation="make_final_decision", symbol=candidate["symbol"],
                          inputs={"side": candidate["side"], "indicator_confidence": conf,
