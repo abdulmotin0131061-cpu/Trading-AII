@@ -49,7 +49,7 @@ def _reply_for_command(text: str) -> str | None:
             suffix = " | " + ", ".join(details) if details else ""
             lines.append(f"- {name}: {status}{suffix}")
         lines.append("Health checks are observations, not proof of successful trading or signal profitability.")
-        return "\\n".join(lines)
+        return "\n".join(lines)
     if command == "/mode":
         modes = {"observer", "investigator", "improvement"}
         current = get_runtime_state("guardian_mode", "observer").lower()
