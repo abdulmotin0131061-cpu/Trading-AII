@@ -1654,9 +1654,7 @@ def _wilder_adx_components(df, period=14):
 
 
     dx_values, plus_di_values, minus_di_values = [], [], []
-
-
-
+    atr_sm_values, plus_sm_values, minus_sm_values = [], [], []
     for i in range(period, len(tr)):
 
         atr_sm = atr_sm - atr_sm / period + tr[i]
@@ -1664,9 +1662,9 @@ def _wilder_adx_components(df, period=14):
         plus_sm = plus_sm - plus_sm / period + plus_dm[i]
 
         minus_sm = minus_sm - minus_sm / period + minus_dm[i]
-
-
-
+        atr_sm_values.append(atr_sm)
+        plus_sm_values.append(plus_sm)
+        minus_sm_values.append(minus_sm)
         if atr_sm <= 0:
 
             continue
@@ -1714,7 +1712,10 @@ def _wilder_adx_components(df, period=14):
         parameters={"period": period},
         intermediates={"dx_values": np.asarray(dx_values),
                        "plus_di_values": np.asarray(plus_di_values),
-                       "minus_di_values": np.asarray(minus_di_values)},
+                       "minus_di_values": np.asarray(minus_di_values),
+                       "smoothed_true_range": np.asarray(atr_sm_values),
+                       "smoothed_plus_dm": np.asarray(plus_sm_values),
+                       "smoothed_minus_dm": np.asarray(minus_sm_values)},
         outputs={"adx": result[0], "plus_di": result[1], "minus_di": result[2]})
     return result
 
@@ -2861,14 +2862,18 @@ def _rank_by_similarity(features, candidates):
 
 @trace_function("historical.top_selection")
 def _select_top_relevant(ranked):
-
     """Stage 4 - Top Relevant Trades. A processing cap, not a retention
-
     limit: everything not selected here simply isn't used for *this*
-
     decision, it still exists permanently in PostgreSQL."""
-
-    return ranked[:HISTORICAL_TOP_N]
+    selected = ranked[:HISTORICAL_TOP_N]
+    _guardian_formula_trace("historical.top_selection", "top_n_distance_selection",
+        inputs={"ranked_count": len(ranked)},
+        parameters={"top_n": HISTORICAL_TOP_N},
+        intermediates={"ranked_distances_head": [float(distance) for distance, _ in ranked[:HISTORICAL_TOP_N + 5]]},
+        outputs={"selected_count": len(selected),
+                 "selected_candidate_ids": [row.get("id") for _, row in selected]},
+        decision={"excluded_by_processing_cap": max(0, len(ranked) - len(selected))})
+    return selected
 
 
 
@@ -5327,26 +5332,31 @@ def _choose_best_signal(results):
     tradable = [x for x in results if x["tradable"]]
 
     if not tradable:
-
+        _guardian_formula_trace("signal.selection", "no_tradable_candidate",
+            inputs={"candidate_count": len(results)},
+            decision={"selected": False, "reason": "no_candidate_passed_tradable_gate"})
         return None
-
-
-
-    return max(
-
+    ranked = sorted(
         tradable,
-
         key=lambda x: (
-
             x["confidence"],
-
             x["directional_votes"][x["side"]],
-
             x["buy_score"] if x["side"] == "BUY" else x["sell_score"],
-
         ),
-
+        reverse=True,
     )
+    _guardian_formula_trace("signal.selection", "candidate_priority_ranking",
+        inputs={"candidate_count": len(results), "tradable_count": len(tradable)},
+        parameters={"sort_keys": ["confidence", "directional_votes_for_side", "side_score"],
+                    "sort_direction": "descending"},
+        intermediates={"ranked_candidates": [
+            {"symbol": x.get("symbol"), "side": x.get("side"), "confidence": x.get("confidence"),
+             "side_votes": x["directional_votes"][x["side"]],
+             "side_score": x["buy_score"] if x["side"] == "BUY" else x["sell_score"]}
+            for x in ranked[:50]]},
+        outputs={"selected_symbol": ranked[0].get("symbol"), "selected_side": ranked[0].get("side")},
+        decision={"selected": True, "ranked_candidate_count": len(ranked)})
+    return ranked[0]
 
 
 
