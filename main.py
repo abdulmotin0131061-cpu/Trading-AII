@@ -1531,8 +1531,8 @@ def _sort_values_chronologically(values):
                        "duplicate_timestamps_overwritten": duplicate_timestamps,
                        "unique_timestamp_count": len(rows)},
         outputs={"sorted_rows": len(sorted_rows),
-                 "first_timestamp": next(iter(rows), None),
-                 "last_timestamp": next(reversed(rows), None)},
+                 "first_timestamp": (sorted_rows[0].get("datetime") if sorted_rows else None),
+                 "last_timestamp": (sorted_rows[-1].get("datetime") if sorted_rows else None)},
         decision={"sort_order": "ascending", "duplicate_policy": "last input row wins"})
     return sorted_rows
 
