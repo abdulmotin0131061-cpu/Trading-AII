@@ -11,9 +11,12 @@ from .issue_tracker import record_issue
 from .notifications import send_telegram
 from .llm_analysis import analyze_issue_with_llm
 from .reports import build_daily_report, send_daily_report
+from .code_monitor import check_source_changes
+from .config import settings
 
 TZ = ZoneInfo("Asia/Dhaka")
 logger = logging.getLogger("trading_aii_guardian.runner")
+_last_code_poll_monotonic = 0.0
 
 
 def _recent_events(hours: int = 1):
@@ -28,8 +31,22 @@ def _recent_events(hours: int = 1):
 
 
 def run_once():
+    global _last_code_poll_monotonic
     events = _recent_events()
-    for finding in analyze_recent_events(events):
+    findings = analyze_recent_events(events)
+    now_monotonic = time.monotonic()
+    if settings.source_github_repo and (
+        now_monotonic - _last_code_poll_monotonic >= max(60, settings.code_poll_seconds)
+    ):
+        _last_code_poll_monotonic = now_monotonic
+        try:
+            source_finding = check_source_changes()
+            if source_finding:
+                findings.append(source_finding)
+        except Exception:
+            # Code-monitor failure is recorded locally; it must not stop event monitoring.
+            logger.exception("Read-only GitHub source change check failed")
+    for finding in findings:
         issue_id = record_issue(**finding)
         if claim_issue_notification(issue_id, cooldown_hours=6):
             diagnosis = format_diagnosis(finding)
