@@ -42,7 +42,7 @@ def build_improvement_proposal(issue: dict[str, Any], issue_id: str,
         )
         risk = "low"
         reason = "Incomplete evidence directly prevents reliable diagnosis."
-    elif symptom == "incomplete_calculation_trace" or component == "trace_coverage":
+    elif component == "trace_coverage":
         title = "Complete missing calculation trace evidence"
         action = (
             "Identify the specific calculation functions and branches that are not fully traced. "
