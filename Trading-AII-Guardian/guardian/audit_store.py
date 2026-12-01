@@ -85,6 +85,11 @@ def upsert_issue(
                  AND (EXCLUDED.evidence->>'latest_event_at')::timestamptz
                      > COALESCE(guardian_issues.resolved_at, '-infinity'::timestamptz)
                 THEN 'open'
+                WHEN guardian_issues.status='user_reported_fixed'
+                 AND NULLIF(EXCLUDED.evidence->>'latest_event_at', '') IS NOT NULL
+                 AND (EXCLUDED.evidence->>'latest_event_at')::timestamptz
+                     > COALESCE(guardian_issues.user_reported_fixed_at, '-infinity'::timestamptz)
+                THEN 'open'
                 ELSE guardian_issues.status
               END,
               resolved_at=CASE
@@ -94,6 +99,14 @@ def upsert_issue(
                      > COALESCE(guardian_issues.resolved_at, '-infinity'::timestamptz)
                 THEN NULL
                 ELSE guardian_issues.resolved_at
+              END,
+              user_reported_fixed_at=CASE
+                WHEN guardian_issues.status='user_reported_fixed'
+                 AND NULLIF(EXCLUDED.evidence->>'latest_event_at', '') IS NOT NULL
+                 AND (EXCLUDED.evidence->>'latest_event_at')::timestamptz
+                     > COALESCE(guardian_issues.user_reported_fixed_at, '-infinity'::timestamptz)
+                THEN NULL
+                ELSE guardian_issues.user_reported_fixed_at
               END
             """,
             (issue_id, fingerprint, title, severity, status, Jsonb(evidence or {})),
@@ -111,6 +124,8 @@ def update_issue_status(issue_id: str, status: str, note: str | None = None) -> 
             SET status=%s,
                 acknowledged_at=CASE WHEN %s='acknowledged' THEN NOW()
                                      ELSE acknowledged_at END,
+                user_reported_fixed_at=CASE WHEN %s='user_reported_fixed' THEN NOW()
+                                            ELSE user_reported_fixed_at END,
                 resolved_at=CASE WHEN %s='resolved' THEN NOW()
                                  WHEN %s<>'resolved' THEN NULL
                                  ELSE resolved_at END,
@@ -121,7 +136,7 @@ def update_issue_status(issue_id: str, status: str, note: str | None = None) -> 
                 last_seen_at=NOW()
             WHERE issue_id=%s
             """,
-            (status, status, status, status, note, status, note, issue_id),
+            (status, status, status, status, status, note, status, note, issue_id),
         )
 
 
@@ -225,4 +240,17 @@ def set_runtime_state(state_key: str, state_value: str) -> None:
                ON CONFLICT(state_key) DO UPDATE
                  SET state_value=EXCLUDED.state_value, updated_at=NOW()""",
             (state_key, state_value),
+        )
+
+
+def record_issue_system_escalation(issue_id: str, note: str) -> None:
+    """Advance the evidence baseline after a justified repeat alert."""
+    with _connect() as conn:
+        conn.execute(
+            """UPDATE guardian_issues
+               SET user_decisions=user_decisions || jsonb_build_array(
+                   jsonb_build_object('at', NOW(), 'status', 'system_escalated', 'note', %s)),
+                   last_seen_at=NOW()
+               WHERE issue_id=%s""",
+            (note, issue_id),
         )
