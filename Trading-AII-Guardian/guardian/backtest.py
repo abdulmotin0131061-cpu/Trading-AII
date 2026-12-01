@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .config import settings
+from .audit_store import save_validation_run
 
 FEATURE_NAMES = (
     "rsi_norm", "adx_norm", "bb_position", "ema_spread_norm",
@@ -212,10 +213,11 @@ def fetch_readonly_training_records(symbol: str, side: str, timeframe: str,
                 features = json.loads(features)
             except ValueError:
                 features = None
+        stamp = row.get("start_time")
         records.append({
             "features": features,
             "result": row.get("result"),
-            "start_time": row.get("start_time").isoformat() if row.get("start_time") else "",
+            "start_time": stamp.isoformat() if hasattr(stamp, "isoformat") else str(stamp or ""),
         })
     return records
 
@@ -231,6 +233,13 @@ def main() -> None:
     args = parser.parse_args()
     rows = fetch_readonly_training_records(args.symbol, args.side, args.timeframe, args.limit)
     report = run_walk_forward(rows, min_train=args.min_train, test_window=args.test_window)
+    report.update({"symbol": args.symbol, "side": args.side, "timeframe": args.timeframe,
+                   "source": "read_only_completed_trade_history"})
+    if settings.audit_database_url:
+        save_validation_run(args.symbol, args.side, args.timeframe, report)
+        report["persistence_status"] = "SAVED_TO_GUARDIAN_DATABASE"
+    else:
+        report["persistence_status"] = "NOT_SAVED: GUARDIAN_DATABASE_URL is not configured"
     print(json.dumps(report, indent=2, default=str))
 
 
