@@ -1,0 +1,44 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+from guardian import health
+
+
+class FakeConnection:
+    def __init__(self, row):
+        self.row = row
+
+    def execute(self, query):
+        return self
+
+    def fetchone(self):
+        return self.row
+
+
+class HealthTests(unittest.TestCase):
+    def test_market_data_staleness_is_detected(self):
+        now = datetime.now(timezone.utc)
+        conn = FakeConnection((now - timedelta(minutes=20), 0, 4))
+        with patch.object(health.settings, "market_data_stale_seconds", 300):
+            result = health._market_data_health(conn, now)
+        self.assertEqual(result["status"], "stale")
+        self.assertEqual(result["events_last_hour"], 4)
+
+    def test_no_market_data_is_unknown_not_false_success(self):
+        now = datetime.now(timezone.utc)
+        result = health._market_data_health(FakeConnection((None, 0, 0)), now)
+        self.assertEqual(result["status"], "unknown")
+
+    def test_health_warning_becomes_evidence_based_issue(self):
+        result = health.health_findings({
+            "checked_at": "2026-12-01T00:00:00+00:00",
+            "checks": {"market_data": {"status": "warning", "error_events_last_hour": 2}},
+        })
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["severity"], "warning")
+        self.assertEqual(result[0]["evidence"]["latest_event_at"], "2026-12-01T00:00:00+00:00")
+
+
+if __name__ == "__main__":
+    unittest.main()
