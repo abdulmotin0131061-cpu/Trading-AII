@@ -417,10 +417,11 @@ def recent_purpose_inventories(limit: int = 20) -> list[dict[str, Any]]:
         raise ValueError("limit must be between 1 and 100")
     with _connect() as conn:
         rows = conn.execute(
-            """SELECT repository, git_ref, source_path, commit_sha,
-                      inventory, updated_at
+            """SELECT DISTINCT ON (repository, git_ref, source_path)
+                      repository, git_ref, source_path, commit_sha, inventory, updated_at
                FROM guardian_purpose_inventories
-               ORDER BY updated_at DESC LIMIT %s""",
+               ORDER BY repository, git_ref, source_path, updated_at DESC
+               LIMIT %s""",
             (limit,),
         ).fetchall()
     keys = ("repository", "git_ref", "source_path", "commit_sha", "inventory", "updated_at")
