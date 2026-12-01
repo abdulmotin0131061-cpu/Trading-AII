@@ -303,7 +303,9 @@ def get_trace_writer_health() -> dict[str, Any]:
     unresolved_error = bool(last_error and (not last_success or last_error > last_success))
     if not settings.audit_database_url:
         status = "not_configured"
-    elif not thread_alive and _AUDIT_WORKER_STARTED:
+    elif not _AUDIT_WORKER_STARTED:
+        status = "idle"
+    elif not thread_alive:
         status = "error"
     elif queue_size >= int(queue_capacity * 0.8) or unresolved_error:
         status = "warning"
