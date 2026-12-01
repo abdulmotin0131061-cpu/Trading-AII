@@ -79,3 +79,23 @@ CREATE TABLE IF NOT EXISTS guardian_validation_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_guardian_validation_run_at
     ON guardian_validation_runs(run_at DESC);
+
+CREATE TABLE IF NOT EXISTS guardian_improvement_proposals (
+    proposal_id TEXT PRIMARY KEY,
+    issue_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    rationale TEXT NOT NULL,
+    proposed_action TEXT NOT NULL,
+    risk_level TEXT NOT NULL,
+    validation_plan JSONB NOT NULL,
+    evidence JSONB NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft',
+    user_decisions JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_guardian_proposals_status
+    ON guardian_improvement_proposals(status, updated_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_guardian_one_active_proposal_per_issue
+    ON guardian_improvement_proposals(issue_id)
+    WHERE status IN ('draft', 'approved_for_testing', 'testing');
