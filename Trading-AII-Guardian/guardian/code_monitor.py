@@ -72,12 +72,16 @@ def check_source_changes() -> dict[str, Any] | None:
 
     commit_sha, current_manifest = fetch_repository_manifest(repository, git_ref)
     previous = latest_code_snapshot(repository, git_ref)
-    # Only complete, successful fetches are saved. The first snapshot is baseline.
-    save_code_snapshot(repository, git_ref, commit_sha, current_manifest)
+    # Only complete, successful fetches are saved. Avoid duplicate DB rows
+    # when the repository has not changed since the last poll.
     if previous is None:
+        save_code_snapshot(repository, git_ref, commit_sha, current_manifest)
         return None
 
     old_manifest = previous["file_manifest"] or {}
+    if previous.get("commit_sha") == commit_sha and old_manifest == current_manifest:
+        return None
+    save_code_snapshot(repository, git_ref, commit_sha, current_manifest)
     added = sorted(set(current_manifest) - set(old_manifest))
     deleted = sorted(set(old_manifest) - set(current_manifest))
     modified = sorted(
