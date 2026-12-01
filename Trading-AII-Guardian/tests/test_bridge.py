@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from guardian.bridge import data_fingerprint, record_stage
-from guardian.trace import _safe_value
+from guardian.trace import _safe_value, trace_function
 
 
 class GuardianBridgeTests(unittest.TestCase):
@@ -21,6 +21,20 @@ class GuardianBridgeTests(unittest.TestCase):
         self.assertEqual(result["row_count"], 2)
         self.assertEqual(len(result["sha256"]), 64)
         self.assertEqual(result["trace_completeness"], "HASH_ONLY")
+
+    def test_boundary_decorator_records_inputs_and_outputs_without_changing_result(self):
+        def calculation(value):
+            return value * 3
+
+        with patch("guardian.trace.emit_event") as emit:
+            wrapped = trace_function("test.calculation")(calculation)
+            self.assertEqual(wrapped(7), 21)
+
+        event = emit.call_args.args[0]
+        self.assertEqual(event.inputs["value"], 7)
+        self.assertEqual(event.outputs["return"], 21)
+        self.assertEqual(event.data_quality["trace_completeness"], "BOUNDARY_ONLY")
+        self.assertFalse(event.data_quality["intermediate_formula_values_captured"])
 
     def test_record_stage_is_observational(self):
         with patch("guardian.bridge.emit_event") as emit:
