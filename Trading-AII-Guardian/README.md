@@ -8,7 +8,7 @@ Independent, human-controlled auditor for the Trading-AII signal bot.
 
 **Phase 1 foundation:** event/trace contract, configuration, audit schema, local event recorder.
 
-**Phase 2 added:** PostgreSQL persistence in the Guardian-owned database, deduplicated issue tracking with acknowledgement/resolution states, and a basic self-health check. Trace events continue to be written to the local structured log if the Guardian database is unavailable.
+**Phase 2 added:** PostgreSQL persistence in the Guardian-owned database, deduplicated issue tracking with acknowledgement/resolution states, and a basic self-health check. Trace events continue to be written to the local structured log if the Guardian database is unavailable.\n\n**Phase 3 foundation added:** a source-bot bridge (`guardian.bridge`) for correlated per-stage events, input fingerprints, timing, and safer secret redaction. The original `main.py` is not yet instrumented at every calculation point; until those hooks and coverage tests are completed, traces must be treated as incomplete.
 
 This is still a development scaffold, not a production 24/7 service. It has not yet been connected to every live Trading-AII calculation, and no claim of complete calculation coverage is made.
 
@@ -29,7 +29,7 @@ A trace event must be emitted **inside or immediately around the function that p
 
 ## Repository layout
 
-- `guardian/`: configuration, event contract, local trace recorder and SQL schema.
+- `guardian/`: configuration, event contract, local trace recorder, source-bot bridge, audit storage and SQL schema.
 - `docs/`: integration contract for instrumenting Trading-AII.
 
 ## Run locally
