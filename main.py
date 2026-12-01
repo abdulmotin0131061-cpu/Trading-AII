@@ -2582,7 +2582,22 @@ def build_setup_features(df, ind):
 
 
 
-    return {name: _normalise_feature(name, raw.get(name, 0.0)) for name in FEATURE_NAMES}
+    normalized = {name: _normalise_feature(name, raw.get(name, 0.0)) for name in FEATURE_NAMES}
+    _guardian_formula_trace("features.setup_build", "raw_feature_construction_and_normalization",
+        inputs={"latest_price": price, "indicator_keys": list(ind.keys())},
+        parameters={"feature_names": FEATURE_NAMES},
+        intermediates={"sma20": sma20, "sma50": sma50, "ema5": ema5, "ema13": ema13,
+                       "ema_spread": ema_spread, "ema12": ema12, "ema26": ema26,
+                       "macd_line": macd_line, "macd_signal": signal, "macd_histogram": hist_value,
+                       "true_range": tr, "atr_series": atr, "atr_value": atr_value,
+                       "atr_percent": atr_pct, "volume_ratio": volume_ratio,
+                       "vwap_distance": vwap_distance, "bollinger_position": bb_position,
+                       "buy_vote_count": votes["BUY"], "sell_vote_count": votes["SELL"],
+                       "total_directional_votes": total_votes, "raw_features": raw},
+        outputs={"normalized_features": normalized},
+        data_quality={"feature_count": len(normalized), "all_feature_names_present":
+                      all(name in normalized for name in FEATURE_NAMES)})
+    return normalized
 
 
 
@@ -3156,9 +3171,6 @@ def _fit_logistic_regression(X, y, l2=ML_L2_REG, lr=ML_LEARNING_RATE, iterations
     """
 
     n_samples, n_features = X.shape
-
-
-
     mean = X.mean(axis=0)
 
     std = X.std(axis=0)
@@ -3170,12 +3182,9 @@ def _fit_logistic_regression(X, y, l2=ML_L2_REG, lr=ML_LEARNING_RATE, iterations
 
 
     weights = np.zeros(n_features, dtype=float)
-
     bias = 0.0
-
-
-
-    for _ in range(iterations):
+    iteration_evidence = []
+    for iteration in range(iterations):
 
         preds = _sigmoid(X_std @ weights + bias)
 
@@ -3186,11 +3195,18 @@ def _fit_logistic_regression(X, y, l2=ML_L2_REG, lr=ML_LEARNING_RATE, iterations
         grad_w = (X_std.T @ error) / n_samples + l2 * weights
 
         grad_b = float(error.mean())
-
-
-
+        iteration_evidence.append({
+            "iteration": iteration + 1,
+            "prediction_mean": float(preds.mean()),
+            "prediction_min": float(preds.min()),
+            "prediction_max": float(preds.max()),
+            "error_mean": float(error.mean()),
+            "gradient_weight_l2_norm": float(np.linalg.norm(grad_w)),
+            "gradient_bias": grad_b,
+            "weights_l2_norm_before_update": float(np.linalg.norm(weights)),
+            "bias_before_update": float(bias),
+        })
         weights -= lr * grad_w
-
         bias -= lr * grad_b
 
 
@@ -3202,11 +3218,21 @@ def _fit_logistic_regression(X, y, l2=ML_L2_REG, lr=ML_LEARNING_RATE, iterations
 
 
     raw_weights = weights / std
-
     raw_bias = float(bias - float((mean * raw_weights).sum()))
-
-
-
+    _guardian_formula_trace("ml.logistic_fit", "standardization_gradient_descent_and_unscale",
+        inputs={"training_features": X, "labels": y},
+        parameters={"samples": n_samples, "features": n_features, "l2": l2,
+                    "learning_rate": lr, "iterations": iterations},
+        intermediates={"feature_mean": mean, "feature_std_after_floor": std,
+                       "standardized_features": X_std, "iteration_evidence": iteration_evidence,
+                       "standardized_weights": weights, "standardized_bias": bias,
+                       "raw_weight_conversion": "weights / std",
+                       "raw_bias_conversion": "bias - dot(mean, raw_weights)"},
+        outputs={"raw_weights": raw_weights, "raw_bias": raw_bias,
+                 "train_accuracy": train_accuracy},
+        data_quality={"metric_scope": "in_sample_training_only",
+                      "out_of_sample_validation": "NOT_IMPLEMENTED",
+                      "iteration_count_captured": len(iteration_evidence)})
     return raw_weights, raw_bias, train_accuracy
 
 
@@ -3444,14 +3470,21 @@ def _train_ml_model(symbol, side, now):
 
 
     if len(X_list) < ML_MIN_TRAINING_SAMPLES:
-
+        _guardian_formula_trace("ml.train", "training_sample_gate",
+            outputs={"valid_feature_rows": len(X_list)},
+            parameters={"minimum_training_samples": ML_MIN_TRAINING_SAMPLES},
+            decision={"accepted": False, "reason": "insufficient_valid_feature_rows"})
         return {"status": "INSUFFICIENT_TRAINING_DATA", "samples": len(X_list)}
-
-
-
     X = np.array(X_list, dtype=float)
-
     y = np.array(y_list, dtype=float)
+    _guardian_formula_trace("ml.train", "training_matrix_construction",
+        inputs={"rows_returned_from_query": len(rows)},
+        parameters={"feature_names": FEATURE_NAMES, "timeframe": TIMEFRAME,
+                    "history_limit": ML_TRAIN_HISTORY_LIMIT},
+        intermediates={"feature_matrix": X, "label_vector": y},
+        outputs={"sample_count": len(X), "feature_count": int(X.shape[1]),
+                 "win_labels": int(np.sum(y == 1)), "loss_labels": int(np.sum(y == 0))},
+        data_quality={"training_cutoff_strictly_before_now": True})
 
 
 
@@ -3749,6 +3782,9 @@ def make_final_decision(side, indicator_confidence, historical_evidence, ml_resu
 
 
     total_weight = sum(w for _, value, w in components if value is not None)
+    weighted_terms = [{"layer": name, "value": value, "configured_weight": weight,
+                       "used": value is not None, "weighted_value": (value * weight if value is not None else None)}
+                      for name, value, weight in components]
 
 
 
@@ -3767,9 +3803,21 @@ def make_final_decision(side, indicator_confidence, historical_evidence, ml_resu
 
 
     decision = side if (not veto and combined_confidence >= FINAL_MIN_COMBINED_CONFIDENCE) else "NO_TRADE"
-
-
-
+    _guardian_formula_trace("decision.final", "weighted_evidence_aggregation_and_veto",
+        inputs={"requested_side": side, "indicator_confidence": indicator_confidence,
+                "historical_status": hist_status, "historical_rate": hist_rate,
+                "ml_status": ml_status, "ml_probability": ml_probability},
+        parameters={"indicator_weight": FINAL_WEIGHT_INDICATOR,
+                    "historical_weight": FINAL_WEIGHT_HISTORICAL, "ml_weight": FINAL_WEIGHT_ML,
+                    "minimum_combined_confidence": FINAL_MIN_COMBINED_CONFIDENCE,
+                    "historical_veto_threshold": FINAL_HISTORICAL_VETO_WIN_RATE},
+        intermediates={"weighted_components": weighted_terms, "total_available_weight": total_weight,
+                       "veto_condition": "STRONG historical evidence and win rate below veto threshold",
+                       "historical_veto": veto, "combined_confidence_unrounded": combined_confidence},
+        outputs={"decision": decision, "combined_confidence": round(float(combined_confidence), 2)},
+        decision={"vetoed": veto, "confidence_gate_passed":
+                  combined_confidence >= FINAL_MIN_COMBINED_CONFIDENCE,
+                  "trade_allowed": decision != "NO_TRADE"})
     return {
 
         "decision": decision,
@@ -5240,12 +5288,11 @@ def _choose_expiry(confidence, atr_pct, historical):
 
 
 
+    base_before_historical = base
+    historical_adjustment = "not_applied"
     if (
-
         historical.get("evidence_status") in {"MODERATE", "STRONG"}
-
         and historical.get("effective_sample_size", 0) >= HISTORICAL_CONFIDENCE_MIN_SAMPLES
-
     ):
 
         historical_rate = historical.get("recent_weighted_win_rate") or 0
@@ -5253,16 +5300,25 @@ def _choose_expiry(confidence, atr_pct, historical):
 
 
         if historical_rate < 50:
-
             base = max(MIN_EXPIRY_MINUTES, base - 2)
-
+            historical_adjustment = "minus_2_minutes_if_above_minimum"
         elif historical_rate >= 65:
-
             base = min(MAX_EXPIRY_MINUTES, base + 1)
-
-
-
-    return int(max(MIN_EXPIRY_MINUTES, min(MAX_EXPIRY_MINUTES, base)))
+            historical_adjustment = "plus_1_minute_if_below_maximum"
+    final_expiry = int(max(MIN_EXPIRY_MINUTES, min(MAX_EXPIRY_MINUTES, base)))
+    _guardian_formula_trace("signal.expiry", "volatility_and_historical_expiry_rules",
+        inputs={"confidence": confidence, "atr_percent": atr_pct,
+                "historical_evidence_status": historical.get("evidence_status"),
+                "historical_win_rate": historical.get("recent_weighted_win_rate"),
+                "historical_effective_sample_size": historical.get("effective_sample_size", 0)},
+        parameters={"strong_confidence_threshold": STRONG_CONFIDENCE,
+                    "minimum_expiry": MIN_EXPIRY_MINUTES, "maximum_expiry": MAX_EXPIRY_MINUTES,
+                    "historical_minimum_ess": HISTORICAL_CONFIDENCE_MIN_SAMPLES},
+        intermediates={"base_expiry_before_historical": base_before_historical,
+                       "historical_adjustment": historical_adjustment,
+                       "expiry_before_final_clamp": base},
+        outputs={"expiry_minutes": final_expiry})
+    return final_expiry
 
 
 
