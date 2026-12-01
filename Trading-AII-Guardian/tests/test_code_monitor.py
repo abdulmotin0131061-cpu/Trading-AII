@@ -61,6 +61,30 @@ class CodeMonitorTests(unittest.TestCase):
             self.assertIsNone(code_monitor.check_source_changes())
         save.assert_not_called()
 
+    def test_hashes_python_function_bodies_with_qualified_names(self):
+        class Response:
+            text = """
+def top_level(x):
+    return x + 1
+
+class Worker:
+    def run(self):
+        def nested():
+            return 3
+        return nested()
+"""
+            def raise_for_status(self):
+                return None
+
+        with patch.object(code_monitor, "settings", SimpleNamespace(
+            source_github_token=""
+        )), patch.object(code_monitor.requests, "get", return_value=Response()):
+            hashes = code_monitor.fetch_function_hashes("owner/repo", "commit-sha", "main.py")
+        self.assertIn("top_level", hashes)
+        self.assertIn("Worker.run", hashes)
+        self.assertIn("Worker.run.nested", hashes)
+        self.assertEqual(len(hashes["top_level"]), 64)
+
     def test_rejects_invalid_repository_identifier(self):
         with patch.object(code_monitor, "settings", SimpleNamespace(
             source_github_repo="../bad/repo", source_github_ref="main",
