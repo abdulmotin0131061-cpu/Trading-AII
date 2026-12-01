@@ -1316,35 +1316,35 @@ def _request_json(url, timeout, retries=API_RETRIES):
 
 @trace_function("market_data.extract_values")
 def _extract_values(data, symbol):
-
     if not isinstance(data, dict):
-
+        _guardian_formula_trace("market_data.extract_values", "provider_response_shape_gate",
+            inputs={"symbol": symbol, "response_type": type(data).__name__},
+            decision={"accepted": False, "reason": "response_not_dictionary"})
         return None
-
-
-
     if isinstance(data.get("values"), list):
-
-        return data["values"]
-
-
-
+        values = data["values"]
+        _guardian_formula_trace("market_data.extract_values", "single_symbol_values_extraction",
+            inputs={"symbol": symbol}, outputs={"candle_count": len(values)},
+            decision={"accepted": True, "response_shape": "single_symbol"})
+        return values
     symbol_data = data.get(symbol)
-
     if isinstance(symbol_data, dict):
-
         if symbol_data.get("status") == "error":
-
+            _guardian_formula_trace("market_data.extract_values", "provider_symbol_error",
+                inputs={"symbol": symbol, "provider_status": symbol_data.get("status")},
+                outputs={"provider_error_message": str(symbol_data.get("message", ""))[:300]},
+                decision={"accepted": False, "reason": "provider_symbol_error"}, status="error")
             print(f"Batch symbol error for {symbol}: {symbol_data.get('message', symbol_data)}")
-
             return None
-
         if isinstance(symbol_data.get("values"), list):
-
-            return symbol_data["values"]
-
-
-
+            values = symbol_data["values"]
+            _guardian_formula_trace("market_data.extract_values", "batch_symbol_values_extraction",
+                inputs={"symbol": symbol}, outputs={"candle_count": len(values)},
+                decision={"accepted": True, "response_shape": "symbol_keyed_batch"})
+            return values
+    _guardian_formula_trace("market_data.extract_values", "missing_symbol_values",
+        inputs={"symbol": symbol, "response_keys": list(data.keys())[:50]},
+        decision={"accepted": False, "reason": "no_values_for_symbol"})
     return None
 
 
@@ -1486,19 +1486,23 @@ def get_batch_market_data(symbols_list, api_key, outputsize=100):
 
 @trace_function("candles.parse_datetime")
 def _parse_candle_datetime(text):
-
     if not text:
-
+        _guardian_formula_trace("candles.parse_datetime", "empty_timestamp_input",
+            inputs={"timestamp": text}, decision={"parsed": False, "reason": "empty"})
         return None
-
     try:
-
         dt = datetime.strptime(str(text), "%Y-%m-%d %H:%M:%S")
-
-        return dt.replace(tzinfo=BD_TZ)
-
-    except (TypeError, ValueError):
-
+        result = dt.replace(tzinfo=BD_TZ)
+        _guardian_formula_trace("candles.parse_datetime", "parse_provider_timestamp",
+            inputs={"timestamp_text": str(text)},
+            parameters={"format": "%Y-%m-%d %H:%M:%S", "timezone": "Asia/Dhaka"},
+            outputs={"parsed_datetime": result}, decision={"parsed": True})
+        return result
+    except (TypeError, ValueError) as exc:
+        _guardian_formula_trace("candles.parse_datetime", "timestamp_parse_failure",
+            inputs={"timestamp_text": str(text)[:100]},
+            outputs={"error_type": type(exc).__name__},
+            decision={"parsed": False, "reason": "format_or_value_error"}, status="error")
         return None
 
 
@@ -1876,32 +1880,24 @@ def indicator_rsi(df):
 
 
     if not np.isfinite(rsi):
-
+        _guardian_formula_trace("indicator.rsi", "rsi_availability_gate",
+            inputs={"rsi": rsi, "previous_rsi": prev},
+            decision={"signal": "HOLD", "reason": "RSI unavailable"})
         return _opinion("HOLD", 0.0, "RSI unavailable"), np.nan
-
-
-
     if rsi <= 30 and np.isfinite(prev) and rsi >= prev:
-
-        return (
-
-            _opinion("BUY", min(1.0, 0.70 + (30 - rsi) / 60), f"RSI oversold and recovering ({rsi:.1f})"),
-
-            rsi,
-
-        )
-
-
-
+        strength = min(1.0, 0.70 + (30 - rsi) / 60)
+        _guardian_formula_trace("indicator.rsi", "oversold_recovery_rule",
+            inputs={"rsi": rsi, "previous_rsi": prev}, parameters={"oversold_threshold": 30},
+            intermediates={"strength_formula": "min(1, 0.70 + (30-rsi)/60)", "strength": strength},
+            decision={"signal": "BUY", "accepted": True})
+        return (_opinion("BUY", strength, f"RSI oversold and recovering ({rsi:.1f})"), rsi)
     if rsi >= 70 and np.isfinite(prev) and rsi <= prev:
-
-        return (
-
-            _opinion("SELL", min(1.0, 0.70 + (rsi - 70) / 60), f"RSI overbought and falling ({rsi:.1f})"),
-
-            rsi,
-
-        )
+        strength = min(1.0, 0.70 + (rsi - 70) / 60)
+        _guardian_formula_trace("indicator.rsi", "overbought_falling_rule",
+            inputs={"rsi": rsi, "previous_rsi": prev}, parameters={"overbought_threshold": 70},
+            intermediates={"strength_formula": "min(1, 0.70 + (rsi-70)/60)", "strength": strength},
+            decision={"signal": "SELL", "accepted": True})
+        return (_opinion("SELL", strength, f"RSI overbought and falling ({rsi:.1f})"), rsi)
 
 
 
