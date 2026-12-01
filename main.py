@@ -1509,20 +1509,32 @@ def _parse_candle_datetime(text):
 def _sort_values_chronologically(values):
 
     rows = {}
-
+    invalid_rows = 0
+    invalid_timestamps = 0
+    duplicate_timestamps = 0
     for item in values or []:
-
         if not isinstance(item, dict):
-
+            invalid_rows += 1
             continue
-
         dt = _parse_candle_datetime(item.get("datetime"))
-
         if dt is not None:
-
+            if dt in rows:
+                duplicate_timestamps += 1
             rows[dt] = item
-
-    return [item for _, item in sorted(rows.items(), key=lambda x: x[0])]
+        else:
+            invalid_timestamps += 1
+    sorted_rows = [item for _, item in sorted(rows.items(), key=lambda x: x[0])]
+    _guardian_formula_trace("candles.sort", "timestamp_sort_and_duplicate_resolution",
+        inputs={"input_rows": len(values or [])},
+        intermediates={"invalid_non_dictionary_rows": invalid_rows,
+                       "invalid_timestamp_rows": invalid_timestamps,
+                       "duplicate_timestamps_overwritten": duplicate_timestamps,
+                       "unique_timestamp_count": len(rows)},
+        outputs={"sorted_rows": len(sorted_rows),
+                 "first_timestamp": next(iter(rows), None),
+                 "last_timestamp": next(reversed(rows), None)},
+        decision={"sort_order": "ascending", "duplicate_policy": "last input row wins"})
+    return sorted_rows
 
 
 
@@ -1536,15 +1548,20 @@ def _closed_candles(values, now=None):
     current_minute = now.replace(second=0, microsecond=0)
 
     rows = []
-
+    excluded_current_or_future = 0
     for item in _sort_values_chronologically(values):
-
         dt = _parse_candle_datetime(item.get("datetime"))
-
         if dt is not None and dt < current_minute:
-
             rows.append(item)
-
+        else:
+            excluded_current_or_future += 1
+    _guardian_formula_trace("candles.closed_selection", "closed_candle_only_filter",
+        inputs={"input_rows": len(values or []), "current_minute_floor": current_minute},
+        parameters={"rule": "candle_datetime < current_minute_floor"},
+        intermediates={"excluded_current_or_future_or_invalid": excluded_current_or_future},
+        outputs={"closed_candle_count": len(rows),
+                 "latest_closed_datetime": (rows[-1].get("datetime") if rows else None)},
+        decision={"closed_only_rule_applied": True})
     return rows
 
 
