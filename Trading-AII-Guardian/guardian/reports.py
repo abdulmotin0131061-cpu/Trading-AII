@@ -11,6 +11,32 @@ from .performance import analyze_verified_outcomes
 TZ = ZoneInfo("Asia/Dhaka")
 
 
+def _purpose_inventory_summary(row) -> dict[str, Any]:
+    inventory = row[4] or {}
+    functions = inventory.get("functions", [])
+    updated_at = row[5]
+    return {
+        "repository": row[0], "git_ref": row[1], "source_path": row[2],
+        "commit_sha": row[3],
+        "updated_at": updated_at.isoformat() if hasattr(updated_at, "isoformat") else str(updated_at),
+        "function_count": inventory.get("function_count", len(functions)),
+        "dependency_edge_count": inventory.get("dependency_edge_count", 0),
+        "ambiguous_call_count": inventory.get("ambiguous_call_count", 0),
+        "runtime_observed_count": sum(
+            item.get("runtime_observation") == "OBSERVED" for item in functions
+        ),
+        "runtime_ambiguous_count": sum(
+            item.get("runtime_observation") == "AMBIGUOUS_RUNTIME_MATCH"
+            for item in functions
+        ),
+        "not_seen_in_window_count": sum(
+            item.get("runtime_observation") == "NOT_SEEN_IN_WINDOW"
+            for item in functions
+        ),
+        "semantic_certainty": inventory.get("semantic_certainty"),
+    }
+
+
 def build_daily_report(report_day: date | None = None) -> dict[str, Any]:
     day = report_day or datetime.now(TZ).date()
     start = datetime.combine(day, datetime.min.time(), TZ)
@@ -87,30 +113,7 @@ def build_daily_report(report_day: date | None = None) -> dict[str, Any]:
         outcome_counts = {key: performance.get(key, 0)
                           for key in ("wins", "losses", "draws")}
         win_rate = performance.get("win_rate_percent")
-        purpose_inventories = []
-        for row in purpose_rows:
-            inventory = row[4] or {}
-            functions = inventory.get("functions", [])
-            purpose_inventories.append({
-                "repository": row[0], "git_ref": row[1], "source_path": row[2],
-                "commit_sha": row[3],
-                "updated_at": row[5].isoformat() if hasattr(row[5], "isoformat") else str(row[5]),
-                "function_count": inventory.get("function_count", len(functions)),
-                "dependency_edge_count": inventory.get("dependency_edge_count", 0),
-                "ambiguous_call_count": inventory.get("ambiguous_call_count", 0),
-                "runtime_observed_count": sum(
-                    item.get("runtime_observation") == "OBSERVED" for item in functions
-                ),
-                "runtime_ambiguous_count": sum(
-                    item.get("runtime_observation") == "AMBIGUOUS_RUNTIME_MATCH"
-                    for item in functions
-                ),
-                "not_seen_in_window_count": sum(
-                    item.get("runtime_observation") == "NOT_SEEN_IN_WINDOW"
-                    for item in functions
-                ),
-                "semantic_certainty": inventory.get("semantic_certainty"),
-            })
+        purpose_inventories = [_purpose_inventory_summary(row) for row in purpose_rows]
         report = {
             "date": day.isoformat(), "timezone": "Asia/Dhaka",
             "trace_events": totals[0], "error_events": totals[1],
