@@ -16,10 +16,12 @@ from .config import settings
 from .audit_store import get_issue, record_issue_system_escalation
 from .issue_commands import process_telegram_commands
 from .issue_tracker import has_new_evidence_since_user_action
+from .health import check_health, health_findings
 
 TZ = ZoneInfo("Asia/Dhaka")
 logger = logging.getLogger("trading_aii_guardian.runner")
 _last_code_poll_monotonic = 0.0
+_last_health_poll_monotonic = 0.0
 
 
 def _recent_events(hours: int = 1):
@@ -34,10 +36,17 @@ def _recent_events(hours: int = 1):
 
 
 def run_once():
-    global _last_code_poll_monotonic
-    events = _recent_events()
-    findings = analyze_recent_events(events)
+    global _last_code_poll_monotonic, _last_health_poll_monotonic
     now_monotonic = time.monotonic()
+    findings = []
+    if now_monotonic - _last_health_poll_monotonic >= 300:
+        _last_health_poll_monotonic = now_monotonic
+        try:
+            findings.extend(health_findings(check_health()))
+        except Exception:
+            logger.exception("Guardian health check failed")
+    events = _recent_events()
+    findings.extend(analyze_recent_events(events))
     if settings.source_github_repo and (
         now_monotonic - _last_code_poll_monotonic >= max(60, settings.code_poll_seconds)
     ):
