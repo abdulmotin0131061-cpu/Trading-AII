@@ -14,7 +14,7 @@ from typing import Any
 from uuid import uuid4
 
 from .events import TraceEvent, new_trace_id
-from .trace import emit_event, _safe_value
+from .trace import emit_event, _safe_value, trace_function
 
 logger = logging.getLogger("trading_aii_guardian.bridge")
 
