@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 
 DECISIVE = {"WIN", "LOSS"}
@@ -69,16 +70,32 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
             "net_pnl": _number(outputs.get("net_pnl")),
             "equity_after": _number(outputs.get("equity_after")),
             "payout_ratio": _number(outputs.get("payout_ratio")),
+            "strategy": inputs.get("strategy") or outputs.get("strategy"),
         })
+        try:
+            from datetime import datetime
+            stamp = datetime.fromisoformat(str(occurred).replace("Z", "+00:00"))
+            if stamp.tzinfo is not None:
+                item_hour = stamp.astimezone(ZoneInfo("Asia/Dhaka")).hour
+                outcomes[-1]["dhaka_hour_bucket"] = (
+                    "00-05" if item_hour < 6 else
+                    "06-11" if item_hour < 12 else
+                    "12-17" if item_hour < 18 else "18-23"
+                )
+        except (TypeError, ValueError):
+            pass
 
     summary = _group_metrics(outcomes)
     decisive = [x for x in outcomes if x["result"] in DECISIVE]
     # Consecutive streaks use event chronology, not database retrieval order.
-    ordered = sorted(decisive, key=lambda x: str(x.get("occurred_at") or ""))
+    ordered = sorted(outcomes, key=lambda x: str(x.get("occurred_at") or ""))
     longest = {"WIN": 0, "LOSS": 0}
     current_result, current_count = None, 0
     for item in ordered:
         result = item["result"]
+        if result == "DRAW":
+            current_result, current_count = None, 0
+            continue
         current_count = current_count + 1 if result == current_result else 1
         current_result = result
         longest[result] = max(longest[result], current_count)
@@ -90,6 +107,8 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
         gains = sum(x for x in pnl_values if x > 0)
         losses_abs = abs(sum(x for x in pnl_values if x < 0))
         summary["net_pnl"] = round(sum(pnl_values), 8)
+        summary["expectancy"] = round(sum(pnl_values) / len(pnl_values), 8)
+        summary["expectancy_status"] = "COMPUTED_FROM_RECORDED_NET_PNL_PER_VERIFIED_OUTCOME"
         summary["profit_factor"] = round(gains / losses_abs, 6) if losses_abs else (None if gains == 0 else "infinite")
         equity = 0.0
         peak = 0.0
@@ -105,8 +124,9 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
         summary["profit_factor"] = None
         summary["max_drawdown_in_recorded_pnl_units"] = None
         summary["monetary_metrics_status"] = "UNAVAILABLE: outcome events do not consistently include net_pnl"
-    summary["expectancy"] = None
-    summary["expectancy_status"] = "UNAVAILABLE: true expectancy requires per-trade monetary net P&L or stake and payout"
+    if summary.get("expectancy") is None:
+        summary["expectancy"] = None
+        summary["expectancy_status"] = "UNAVAILABLE: true expectancy requires per-trade monetary net P&L or stake and payout"
     summary["sample_sufficiency"] = {
         "minimum_for_descriptive_performance_alert": 10,
         "meets_minimum": len(decisive) >= 10,
@@ -116,6 +136,19 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
     summary["by_direction"] = _bucket(outcomes, "side")
     summary["by_timeframe"] = _bucket(outcomes, "timeframe")
     summary["by_market_condition"] = _bucket(outcomes, "market_condition")
+    summary["by_strategy"] = _bucket(outcomes, "strategy")
+    summary["by_dhaka_time_bucket"] = _bucket(outcomes, "dhaka_hour_bucket")
+    minimum_segment_sample = 5
+    asset_segments = [
+        (name, metrics) for name, metrics in summary["by_asset"].items()
+        if metrics["decisive_trades"] >= minimum_segment_sample
+    ]
+    summary["asset_leaders"] = {
+        "minimum_decisive_sample": minimum_segment_sample,
+        "best": max(asset_segments, key=lambda x: x[1]["win_rate_percent"])[0] if asset_segments else None,
+        "worst": min(asset_segments, key=lambda x: x[1]["win_rate_percent"])[0] if asset_segments else None,
+        "status": "DESCRIPTIVE_ONLY" if asset_segments else "INSUFFICIENT_SEGMENT_SAMPLE",
+    }
     summary["data_quality"] = {
         "verified_outcome_count": len(outcomes),
         "decisive_outcome_count": len(decisive),
