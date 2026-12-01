@@ -225,14 +225,17 @@ def trace_function(component: str):
 
         @functools.wraps(func)
         def wrapped(*args, **kwargs):
-            trace_id = kwargs.pop("_guardian_trace_id", None) or _ACTIVE_TRACE_ID.get() or new_trace_id()
+            explicit_trace_id = kwargs.pop("_guardian_trace_id", None)
+            try:
+                bound = signature.bind_partial(*args, **kwargs)
+                explicit_trace_id = explicit_trace_id or bound.arguments.get("trace_id")
+                inputs = {name: _trace_summary(value, name) for name, value in bound.arguments.items()}
+            except Exception:
+                bound = None
+                inputs = {"argument_count": len(args), "keyword_names": sorted(kwargs)}
+            trace_id = explicit_trace_id or _ACTIVE_TRACE_ID.get() or new_trace_id()
             token = _ACTIVE_TRACE_ID.set(trace_id)
             try:
-                try:
-                    bound = signature.bind_partial(*args, **kwargs)
-                    inputs = {name: _trace_summary(value, name) for name, value in bound.arguments.items()}
-                except Exception:
-                    inputs = {"argument_count": len(args), "keyword_names": sorted(kwargs)}
                 with trace_step(
                     component=component, operation=func.__qualname__,
                     trace_id=trace_id, inputs=inputs,
