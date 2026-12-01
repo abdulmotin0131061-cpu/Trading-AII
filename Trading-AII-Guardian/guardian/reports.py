@@ -81,7 +81,7 @@ def build_daily_report(report_day: date | None = None) -> dict[str, Any]:
             "signals_created": signals_created,
             "verified_trades": performance["verified_outcomes"],
             "unverified_signals": max(0, signals_created - performance["verified_outcomes"]),
-            "latest_system_health": (latest_health[0].get("outputs", {}).get("checks")
+            "latest_system_health": (latest_health[0].get("outputs")
                                      if latest_health else None),
             "code_changes": [{"title": row[0], "evidence": row[1]} for row in code_changes],
             "resolved_issues": [{"issue_id": row[0], "title": row[1], "severity": row[2]}
@@ -110,10 +110,12 @@ def build_daily_report(report_day: date | None = None) -> dict[str, Any]:
 
 def send_daily_report(report: dict[str, Any]) -> bool:
     perf = report.get("trading_performance", {})
+    health = report.get("latest_system_health")
     text = (
         f"Trading-AII Guardian daily report — {report['date']} (Asia/Dhaka)\n"
-        f"Trace events: {report['trace_events']} | Errors: {report['error_events']}\n"
-        f"Verified outcomes: {report.get('verified_outcomes', {})}\n"
+        f"Signals: {report.get('signals_created', 0)} | Verified trades: {report.get('verified_trades', 0)} | "
+        f"Awaiting result: {report.get('unverified_signals', 0)}\n"
+        f"WIN/LOSS/DRAW: {report.get('verified_outcomes', {})}\n"
         f"Win rate: {report.get('verified_win_rate_percent')}% | "
         f"Longest W/L streak: {perf.get('longest_win_streak', 0)}/{perf.get('longest_loss_streak', 0)}\n"
         f"Unit expectancy (+1/-1 assumption only): {perf.get('unit_expectancy_equal_win_loss_assumption')}\n"
@@ -121,14 +123,16 @@ def send_daily_report(report: dict[str, Any]) -> bool:
         f"Max drawdown: {perf.get('max_drawdown_in_recorded_pnl_units', 'Unavailable')}\n"
         f"Monetary metrics: {perf.get('monetary_metrics_status', 'Unavailable')}\n"
         f"True expectancy: {perf.get('expectancy_status', 'Unavailable')}\n"
-        f"Assets: {list(perf.get('by_asset', {}).keys())[:10]}\n"
         f"Best/Worst asset: {perf.get('asset_leaders', {}).get('best')}/"
         f"{perf.get('asset_leaders', {}).get('worst')} "
         f"({perf.get('asset_leaders', {}).get('status')})\n"
         f"Best/Worst market condition: {perf.get('market_condition_leaders', {}).get('best')}/"
-        f"{perf.get('market_condition_leaders', {}).get('worst')} "
-        f"({perf.get('market_condition_leaders', {}).get('status')})\n"
-        f"Issues: {report['issue_counts']}\n"
+        f"{perf.get('market_condition_leaders', {}).get('worst')}\n"
+        f"Issues: {report['issue_counts']} | Resolved: {len(report.get('resolved_issues', []))}\n"
+        f"Code changes: {len(report.get('code_changes', []))} | "
+        f"System health: {health.get('status') if health else 'No health snapshot'}\n"
+        f"Improvement suggestions: {report.get('improvement_suggestions', [])}\n"
+        f"Tomorrow: {'; '.join(report.get('tomorrow_monitoring_plan', []))}\n"
         f"Top errors: {report['top_errors']}"
     )
     delivered = send_telegram(text)
