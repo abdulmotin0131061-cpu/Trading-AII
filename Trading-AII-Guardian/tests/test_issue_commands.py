@@ -54,7 +54,8 @@ class IssueCommandTests(unittest.TestCase):
         self.assertIn("improvement", reply)
 
     def test_mode_command_rejects_unknown_mode(self):
-        with patch.object(issue_commands, "set_runtime_state") as save:
+        with patch.object(issue_commands, "get_runtime_state", return_value="observer"), \
+             patch.object(issue_commands, "set_runtime_state") as save:
             reply = issue_commands._reply_for_command("/mode auto-trade")
         save.assert_not_called()
         self.assertIn("Mode সঠিক নয়", reply)
