@@ -43,7 +43,7 @@ class PerformanceTests(unittest.TestCase):
             event("LOSS", when="2026-01-01T00:02:00Z", pnl=-2),
         ])
         self.assertEqual(report["net_pnl"], 1)
-        self.assertEqual(report["profit_factor"], 8 / 7)
+        self.assertAlmostEqual(report["profit_factor"], 8 / 7, places=6)
         self.assertEqual(report["max_drawdown_in_recorded_pnl_units"], 7)
 
 
