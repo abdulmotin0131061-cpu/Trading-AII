@@ -144,12 +144,21 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
         (name, metrics) for name, metrics in summary["by_asset"].items()
         if metrics["decisive_trades"] >= minimum_segment_sample
     ]
-    summary["asset_leaders"] = {
-        "minimum_decisive_sample": minimum_segment_sample,
-        "best": max(asset_segments, key=lambda x: x[1]["win_rate_percent"])[0] if asset_segments else None,
-        "worst": min(asset_segments, key=lambda x: x[1]["win_rate_percent"])[0] if asset_segments else None,
-        "status": "DESCRIPTIVE_ONLY" if asset_segments else "INSUFFICIENT_SEGMENT_SAMPLE",
-    }
+    def leaders_for(segments: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        eligible = [
+            (name, metrics) for name, metrics in segments.items()
+            if metrics["decisive_trades"] >= minimum_segment_sample
+        ]
+        return {
+            "minimum_decisive_sample": minimum_segment_sample,
+            "best": max(eligible, key=lambda x: x[1]["win_rate_percent"])[0] if eligible else None,
+            "worst": min(eligible, key=lambda x: x[1]["win_rate_percent"])[0] if eligible else None,
+            "status": "DESCRIPTIVE_ONLY" if eligible else "INSUFFICIENT_SEGMENT_SAMPLE",
+        }
+
+    summary["asset_leaders"] = leaders_for(summary["by_asset"])
+    summary["market_condition_leaders"] = leaders_for(summary["by_market_condition"])
+    summary["strategy_leaders"] = leaders_for(summary["by_strategy"])
     summary["data_quality"] = {
         "verified_outcome_count": len(outcomes),
         "decisive_outcome_count": len(decisive),
