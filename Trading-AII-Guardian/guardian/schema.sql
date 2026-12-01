@@ -34,6 +34,11 @@ CREATE TABLE IF NOT EXISTS guardian_issues (
 );
 CREATE INDEX IF NOT EXISTS idx_guardian_issues_status ON guardian_issues(status, severity);
 
+CREATE TABLE IF NOT EXISTS guardian_notification_log (
+    issue_id TEXT PRIMARY KEY,
+    last_sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS guardian_daily_reports (
     report_date DATE PRIMARY KEY,
     timezone TEXT NOT NULL DEFAULT 'Asia/Dhaka',
