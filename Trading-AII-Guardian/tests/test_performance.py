@@ -28,6 +28,7 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(report["win_rate_percent"], 33.33)
         self.assertEqual(report["longest_loss_streak"], 2)
         self.assertEqual(report["by_asset"]["EUR/USD"]["verified_outcomes"], 4)
+        self.assertEqual(report["longest_win_streak"], 1)  # DRAW breaks a streak
 
     def test_does_not_invent_profit_factor_or_drawdown_without_pnl(self):
         report = analyze_verified_outcomes([event("WIN"), event("LOSS")])
@@ -43,6 +44,7 @@ class PerformanceTests(unittest.TestCase):
             event("LOSS", when="2026-01-01T00:02:00Z", pnl=-2),
         ])
         self.assertEqual(report["net_pnl"], 1)
+        self.assertAlmostEqual(report["expectancy"], 1 / 3, places=6)
         self.assertAlmostEqual(report["profit_factor"], 8 / 7, places=6)
         self.assertEqual(report["max_drawdown_in_recorded_pnl_units"], 7)
 
