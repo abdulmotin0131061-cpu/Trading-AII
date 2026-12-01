@@ -3854,15 +3854,15 @@ def calculate_indicators(values, symbol="EUR/USD", trace_id=None):
     trace_id = trace_id or (new_signal_trace_id() if GUARDIAN_OBSERVER_AVAILABLE else None)
 
     if not values:
-
+        _guardian_formula_trace("indicator.pipeline", "input_data_gate",
+            inputs={"received_rows": 0}, decision={"accepted": False, "reason": "no_market_data"})
         return None
-
-
-
     closed_values = _closed_candles(values)
-
     if len(closed_values) < 80:
-
+        _guardian_formula_trace("indicator.pipeline", "minimum_closed_candle_gate",
+            inputs={"received_rows": len(values), "closed_rows": len(closed_values)},
+            parameters={"minimum_closed_rows": 80},
+            decision={"accepted": False, "reason": "insufficient_closed_candles"})
         return None
 
 
@@ -3872,13 +3872,17 @@ def calculate_indicators(values, symbol="EUR/USD", trace_id=None):
     current_time = get_now()
 
     if latest_closed_time is None:
-
+        _guardian_formula_trace("indicator.pipeline", "latest_candle_timestamp_gate",
+            inputs={"latest_datetime_text": closed_values[-1].get("datetime")},
+            decision={"accepted": False, "reason": "timestamp_parse_failed"})
         return None
-
     candle_age_minutes = (current_time - latest_closed_time).total_seconds() / 60.0
-
     if candle_age_minutes < 0 or candle_age_minutes > MAX_CANDLE_AGE_MINUTES:
-
+        _guardian_formula_trace("indicator.pipeline", "candle_freshness_gate",
+            inputs={"latest_closed_time": latest_closed_time, "current_time": current_time,
+                    "candle_age_minutes": candle_age_minutes},
+            parameters={"maximum_candle_age_minutes": MAX_CANDLE_AGE_MINUTES},
+            decision={"accepted": False, "reason": "future_or_stale_candle"})
         return None
 
 
@@ -3892,9 +3896,10 @@ def calculate_indicators(values, symbol="EUR/USD", trace_id=None):
     for col in required:
 
         if col not in df.columns:
-
+            _guardian_formula_trace("indicator.pipeline", "required_ohlc_column_gate",
+                inputs={"available_columns": list(df.columns), "missing_column": col},
+                decision={"accepted": False, "reason": "required_column_missing"})
             return None
-
         df[col] = pd.to_numeric(df[col], errors="coerce")
 
 
@@ -3913,18 +3918,30 @@ def calculate_indicators(values, symbol="EUR/USD", trace_id=None):
 
 
 
+    rows_before_validation = len(df)
     df.dropna(subset=required, inplace=True)
-
-    df = df[(df["open"] > 0) & (df["high"] > 0) & (df["low"] > 0) & (df["close"] > 0)]
-
-    df = df[(df["high"] >= df[["open", "close"]].max(axis=1)) & (df["low"] <= df[["open", "close"]].min(axis=1))]
-
+    rows_after_required_numeric = len(df)
+    positive_price_mask = (df["open"] > 0) & (df["high"] > 0) & (df["low"] > 0) & (df["close"] > 0)
+    df = df[positive_price_mask]
+    rows_after_positive_prices = len(df)
+    candle_geometry_mask = (df["high"] >= df[["open", "close"]].max(axis=1)) & (df["low"] <= df[["open", "close"]].min(axis=1))
+    df = df[candle_geometry_mask]
+    rows_after_geometry = len(df)
     df.reset_index(drop=True, inplace=True)
-
-
-
+    _guardian_formula_trace("indicator.pipeline", "ohlcv_validation_and_cleaning",
+        inputs={"raw_closed_rows": len(closed_values), "rows_before_validation": rows_before_validation},
+        intermediates={"rows_after_required_numeric": rows_after_required_numeric,
+                       "rows_after_positive_prices": rows_after_positive_prices,
+                       "rows_after_candle_geometry": rows_after_geometry,
+                       "removed_missing_or_non_numeric": rows_before_validation - rows_after_required_numeric,
+                       "removed_non_positive_prices": rows_after_required_numeric - rows_after_positive_prices,
+                       "removed_invalid_candle_geometry": rows_after_positive_prices - rows_after_geometry},
+        outputs={"valid_rows": len(df), "volume_available": volume_available},
+        decision={"minimum_rows_required": 80, "accepted": len(df) >= 80})
     if len(df) < 80:
-
+        _guardian_formula_trace("indicator.pipeline", "minimum_valid_ohlc_gate",
+            inputs={"valid_rows": len(df)}, parameters={"minimum_rows": 80},
+            decision={"accepted": False, "reason": "insufficient_valid_ohlc_rows"})
         return None
 
 
@@ -4048,6 +4065,11 @@ def calculate_indicators(values, symbol="EUR/USD", trace_id=None):
 
 
 
+    _guardian_formula_trace("indicator_engine.weighted_aggregation", "weighted_indicator_contributions",
+        inputs={"opinions": opinions, "market_weights": weights},
+        intermediates={"contributions_by_indicator": vote_contributions,
+                       "buy_score": buy_score, "sell_score": sell_score,
+                       "available_weight": available_weight})
     directional_total = buy_score + sell_score
 
 
@@ -4104,29 +4126,37 @@ def calculate_indicators(values, symbol="EUR/USD", trace_id=None):
 
 
 
+    confidence_unclamped = directional_confidence - conflict_ratio * 10.0 + vote_bonus
     confidence = max(
-
         0.0,
-
-        min(99.0, directional_confidence - conflict_ratio * 10.0 + vote_bonus),
-
+        min(99.0, confidence_unclamped),
     )
 
 
 
-    tradable = (
-
-        final_side in {"BUY", "SELL"}
-
-        and vote_support >= MIN_DIRECTIONAL_VOTES
-
-        and confidence >= MIN_TRADE_CONFIDENCE
-
-        and conflict_ratio <= MAX_DIRECTIONAL_CONFLICT
-
-        and atr_context["state"] != "HIGH"
-
-    )
+    gate_results = {
+        "direction_is_buy_or_sell": final_side in {"BUY", "SELL"},
+        "minimum_directional_votes": vote_support >= MIN_DIRECTIONAL_VOTES,
+        "minimum_confidence": confidence >= MIN_TRADE_CONFIDENCE,
+        "maximum_conflict": conflict_ratio <= MAX_DIRECTIONAL_CONFLICT,
+        "atr_not_high": atr_context["state"] != "HIGH",
+    }
+    tradable = all(gate_results.values())
+    _guardian_formula_trace("indicator_engine.weighted_aggregation", "confidence_and_tradability_gates",
+        inputs={"side": final_side, "buy_score": buy_score, "sell_score": sell_score,
+                "directional_confidence": directional_confidence, "vote_support": vote_support,
+                "conflict_ratio": conflict_ratio, "atr_state": atr_context["state"]},
+        parameters={"confidence_conflict_penalty": 10.0, "vote_bonus_cap": 8.0,
+                    "vote_bonus_per_extra_vote": 1.5,
+                    "minimum_directional_votes": MIN_DIRECTIONAL_VOTES,
+                    "minimum_trade_confidence": MIN_TRADE_CONFIDENCE,
+                    "maximum_directional_conflict": MAX_DIRECTIONAL_CONFLICT},
+        intermediates={"directional_total": directional_total, "vote_bonus": vote_bonus,
+                       "confidence_before_clamp": confidence_unclamped,
+                       "gate_results": gate_results},
+        outputs={"confidence": confidence, "tradable": tradable},
+        decision={"passed_gates": [k for k, v in gate_results.items() if v],
+                  "failed_gates": [k for k, v in gate_results.items() if not v]})
 
 
 
