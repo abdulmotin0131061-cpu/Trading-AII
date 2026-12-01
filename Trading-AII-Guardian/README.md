@@ -20,7 +20,7 @@ Implemented on the feature branch:
 - Redaction of common secret fields and API query credentials.
 - Issue fingerprinting, persistent issue status, and notification cooldowns.
 - Optional Telegram issue alerts and Asia/Dhaka daily reports, persisted in Guardian PostgreSQL.
-- Private Telegram issue/proposal/mode controls: /issues, /ack, /ignore, /fixed (user-reported only), /reopen, /proposals, /approve-test, /reject-proposal and /mode; only the configured chat can issue commands.
+- Private Telegram issue/proposal/mode controls: /issues, /ack, /ignore, /fixed (user-reported only), /reopen, /proposals, /approve-test, /reject-proposal, /mode, /health and /purpose; only the configured chat can issue commands.
 - Three persistent operating modes: Observer (default, monitoring and alerts only), Investigator (evidence-linked analysis), and Improvement (investigation plus saved proposals). No mode can change live code, strategy or execute trades.
 - Evidence-linked root-cause hypotheses and persisted improvement proposals with explicit test plans; user approval only authorizes isolated testing, not live release.
 - Acknowledged/ignored non-critical issues are suppressed; critical issues may be escalated again with an explanation.
