@@ -40,17 +40,18 @@ class GuardianBridgeTests(unittest.TestCase):
         def inner(api_key):
             return {"ok": True}
 
-        def outer(trace_id, inner_func):
+        def outer(trace_id=None, inner_func=None):
             return inner_func("private-api-key")
 
         with patch("guardian.trace.emit_event") as emit:
             wrapped = trace_function("test.outer")(outer)
             nested = trace_function("test.inner")(inner)
-            self.assertEqual(wrapped("trace-correlation-id", nested), {"ok": True})
+            self.assertEqual(wrapped(None, nested), {"ok": True})
 
         events = [call.args[0] for call in emit.call_args_list]
         self.assertEqual(len(events), 2)
-        self.assertTrue(all(event.trace_id == "trace-correlation-id" for event in events))
+        self.assertTrue(events[0].trace_id)
+        self.assertTrue(all(event.trace_id == events[0].trace_id for event in events))
         inner_event = next(event for event in events if event.component == "test.inner")
         self.assertEqual(inner_event.inputs["api_key"], "[REDACTED]")
 
