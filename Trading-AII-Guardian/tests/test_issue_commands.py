@@ -10,6 +10,37 @@ ISSUE = "guardian-" + "a" * 24
 
 
 class IssueCommandTests(unittest.TestCase):
+    def test_validate_command_runs_read_only_walk_forward_and_reports_limits(self):
+        report = {
+            "status": "COMPLETED_OUT_OF_SAMPLE_EVALUATION",
+            "symbol": "EUR/USD", "side": "BUY", "timeframe": "1min",
+            "usable_samples": 100, "rejected_rows": 2, "fold_count": 3,
+            "pooled_out_of_sample_metrics": {
+                "accuracy_percent": 61.0, "majority_baseline_accuracy_percent": 54.0,
+                "brier_score": 0.22, "log_loss": 0.61,
+            },
+            "persistence_status": "SAVED_TO_GUARDIAN_DATABASE",
+        }
+        with patch.object(issue_commands, "run_source_walk_forward", return_value=report) as run:
+            reply = issue_commands._reply_for_command("/validate EUR/USD BUY 1min")
+        run.assert_called_once_with("EUR/USD", "BUY", "1min")
+        self.assertIn("OOS accuracy: 61.0%", reply)
+        self.assertIn("Majority baseline: 54.0%", reply)
+        self.assertIn("full strategy backtest নয়", reply)
+
+    def test_validate_command_requires_symbol_side_and_timeframe(self):
+        with patch.object(issue_commands, "run_source_walk_forward") as run:
+            reply = issue_commands._reply_for_command("/validate EUR/USD BUY")
+        run.assert_not_called()
+        self.assertIn("ব্যবহার:", reply)
+
+    def test_validate_command_hides_database_exception_details(self):
+        with patch.object(issue_commands, "run_source_walk_forward",
+                          side_effect=RuntimeError("private connection URL")):
+            reply = issue_commands._reply_for_command("/validate EUR/USD BUY 1min")
+        self.assertIn("RuntimeError", reply)
+        self.assertNotIn("private connection URL", reply)
+
     def test_purpose_command_summarizes_runtime_inventory(self):
         stored = {
             "source_path": "main.py", "commit_sha": "1234567890abcdef",
