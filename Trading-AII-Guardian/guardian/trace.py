@@ -4,7 +4,10 @@ from __future__ import annotations
 import json
 import logging
 import math
+import queue
 import re
+import sys
+import threading
 import time
 from contextlib import contextmanager
 from typing import Any, Iterator
@@ -14,6 +17,42 @@ from .config import settings
 from .events import TraceEvent, new_trace_id
 
 logger = logging.getLogger("trading_aii_guardian.trace")
+logger.setLevel(logging.INFO)
+if not logger.handlers:
+    _handler = logging.StreamHandler(sys.stderr)
+    _handler.setLevel(logging.INFO)
+    logger.addHandler(_handler)
+    logger.propagate = False
+
+_AUDIT_QUEUE: queue.Queue = queue.Queue(maxsize=2000)
+_AUDIT_WORKER_LOCK = threading.Lock()
+_AUDIT_WORKER_STARTED = False
+
+
+def _persist_worker() -> None:
+    """Persist events in the background so database latency cannot block signals."""
+    while True:
+        payload = _AUDIT_QUEUE.get()
+        try:
+            from .audit_store import save_trace_event
+            save_trace_event(payload)
+        except Exception:
+            logger.exception("Guardian audit database write failed; local event log retained")
+        finally:
+            _AUDIT_QUEUE.task_done()
+
+
+def _ensure_audit_worker() -> None:
+    global _AUDIT_WORKER_STARTED
+    if _AUDIT_WORKER_STARTED:
+        return
+    with _AUDIT_WORKER_LOCK:
+        if _AUDIT_WORKER_STARTED:
+            return
+        worker = threading.Thread(target=_persist_worker, name="guardian-audit-writer", daemon=True)
+        worker.start()
+        _AUDIT_WORKER_STARTED = True
+
 
 _SECRET_KEY_PARTS = ("token", "api_key", "apikey", "password", "passwd",
                      "secret", "authorization", "database_url", "dsn",
@@ -73,10 +112,13 @@ def emit_event(event: TraceEvent) -> dict[str, Any]:
     logger.info("GUARDIAN_TRACE %s", encoded)
     if settings.audit_database_url:
         try:
-            from .audit_store import save_trace_event
-            save_trace_event(payload)
+            _ensure_audit_worker()
+            _AUDIT_QUEUE.put_nowait(payload)
+        except queue.Full:
+            logger.error("Guardian audit queue full; event %s remains in local log only",
+                         payload.get("event_id"))
         except Exception:
-            logger.exception("Guardian audit database write failed; event remains in local log")
+            logger.exception("Guardian audit enqueue failed; event remains in local log")
     return payload
 
 
