@@ -1,5 +1,7 @@
 import os
 import sys
+from dotenv import load_dotenv
+load_dotenv()
 
 import json
 
@@ -4784,18 +4786,33 @@ def check_result():
 
 
         if side == "BUY":
-
             result = "WIN" if exit_price > entry_price else "LOSS" if exit_price < entry_price else "DRAW"
-
         elif side == "SELL":
-
             result = "WIN" if exit_price < entry_price else "LOSS" if exit_price > entry_price else "DRAW"
-
         else:
-
             _mark_unavailable(trade_id)
-
             continue
+
+        _decision_meta = trade.get("final_decision_meta") or {}
+        if isinstance(_decision_meta, str):
+            try:
+                _decision_meta = json.loads(_decision_meta)
+            except (TypeError, ValueError):
+                _decision_meta = {}
+        _trace_id = _decision_meta.get("guardian_trace_id")
+        if GUARDIAN_OBSERVER_AVAILABLE and _trace_id:
+            record_stage(
+                trace_id=_trace_id, component="outcome.verification",
+                operation="twelve_data_expiry_open_comparison", symbol=symbol,
+                inputs={"side": side, "entry_time": str(start_time), "expiry_time": str(expiry),
+                        "entry_price": entry_price, "exit_price": exit_price,
+                        "price_source": "Twelve Data candle open"},
+                outputs={"result": result},
+                decision={"comparison": "BUY: exit>entry; SELL: exit<entry",
+                          "draw_when_equal": True},
+                data_quality={"entry_observed": True, "exit_observed": True,
+                              "platform_quote_mismatch_possible": True},
+            )
 
 
 
@@ -5403,10 +5420,18 @@ def run_scanner():
     saved_id = save_active_trade(trade)
 
     if not saved_id:
-
         return
 
-
+    _trace_id = best.get("guardian_trace_id")
+    if GUARDIAN_OBSERVER_AVAILABLE and _trace_id:
+        record_stage(
+            trace_id=_trace_id, component="signal.output",
+            operation="trade_record_saved", symbol=best["symbol"],
+            inputs={"side": best["side"], "entry_time": str(start), "expiry_time": str(expiry),
+                    "entry_price_source": "signal candle close", "signal_price": price},
+            outputs={"trade_id": saved_id, "signal_message_prepared": True},
+            decision={"final_decision": final.get("decision"), "signal_created": True},
+        )
 
     if send_telegram_msg(entry_message):
 
