@@ -54,17 +54,17 @@ def _reply_for_command(text: str) -> str | None:
                 return f"এই function Guardian purpose map-এ পাওয়া যায়নি: {query}"
             if len(matches) > 1:
                 names = sorted({item.get("qualified_name", item.get("function")) for _, item in matches})
-                return "একাধিক match পাওয়া গেছে। সঠিক qualified name ব্যবহার করুন:\\n" + "\\n".join(names[:15])
+                return "একাধিক match পাওয়া গেছে। সঠিক qualified name ব্যবহার করুন:\n" + "\n".join(names[:15])
             stored, item = matches[0]
             return (
-                f"Function: {item.get('qualified_name')}\\n"
-                f"Purpose: {item.get('purpose_summary')}\\n"
+                f"Function: {item.get('qualified_name')}\n"
+                f"Purpose: {item.get('purpose_summary')}\n"
                 f"Category: {item.get('purpose_category')} "
-                f"({item.get('purpose_confidence')})\\n"
+                f"({item.get('purpose_confidence')})\n"
                 f"Runtime: {item.get('runtime_observation')} | "
-                f"Events: {item.get('runtime_event_count_in_supplied_window', 0)}\\n"
-                f"Static callers: {item.get('static_callers', 0)}\\n"
-                f"Calls: {', '.join(item.get('calls', [])[:12])}\\n"
+                f"Events: {item.get('runtime_event_count_in_supplied_window', 0)}\n"
+                f"Static callers: {item.get('static_callers', 0)}\n"
+                f"Calls: {', '.join(item.get('calls', [])[:12])}\n"
                 f"Source: {stored.get('source_path')} @ {str(stored.get('commit_sha', ''))[:12]}"
             )
         stored = inventories[0]
@@ -85,7 +85,7 @@ def _reply_for_command(text: str) -> str | None:
                 f"- {item.get('qualified_name')}: {item.get('purpose_category')} | "
                 f"{item.get('runtime_observation')}"
             )
-        return "\\n".join(lines)
+        return "\n".join(lines)
     if command == "/health":
         report = check_health()
         checks = report.get("checks") or {}
