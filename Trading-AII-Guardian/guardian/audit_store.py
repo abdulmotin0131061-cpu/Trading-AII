@@ -284,7 +284,7 @@ def save_validation_run(symbol: str, side: str, timeframe: str,
 
 
 
-def create_improvement_proposal(proposal: dict[str, Any]) -> str:
+def create_improvement_proposal(proposal: dict[str, Any]) -> str | None:
     """Reuse prior proposals; create a new one only after materially newer evidence."""
     issue_id = str(proposal["issue_id"])
     latest_raw = (proposal.get("evidence") or {}).get("latest_event_at")
@@ -306,7 +306,7 @@ def create_improvement_proposal(proposal: dict[str, Any]) -> str:
             if existing_status in {"draft", "approved_for_testing", "testing"}:
                 return proposal_id_existing
             if latest_at is None or latest_at <= created_at:
-                return proposal_id_existing
+                return None
         proposal_id = "guardian-proposal-" + uuid4().hex[:12]
         conn.execute(
             """INSERT INTO guardian_improvement_proposals
