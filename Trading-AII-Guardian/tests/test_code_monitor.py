@@ -17,7 +17,9 @@ class CodeMonitorTests(unittest.TestCase):
              patch.object(code_monitor, "latest_code_snapshot", return_value=None), \
              patch.object(code_monitor, "save_code_snapshot") as save:
             self.assertIsNone(code_monitor.check_source_changes())
-        save.assert_called_once_with("owner/repo", "main", "commit-a", {"main.py": "blob-a"})
+        save.assert_called_once_with("owner/repo", "main", "commit-a",
+                                     {"files": {"main.py": "blob-a"},
+                                      "functions": {"main.py": {"run": "fn-a"}}})
 
     def test_detects_added_modified_and_deleted_files(self):
         previous = {
@@ -49,7 +51,8 @@ class CodeMonitorTests(unittest.TestCase):
         manifest = {"main.py": "blob-a"}
         previous = {"commit_sha": "commit-a", "file_manifest": {"files": manifest, "functions": {"main.py": {"run": "fn-a"}}}}
         with patch.object(code_monitor, "settings", SimpleNamespace(
-            source_github_repo="owner/repo", source_github_ref="main"
+            source_github_repo="owner/repo", source_github_ref="main",
+            source_github_python_paths="main.py", source_github_token=""
         )), \
              patch.object(code_monitor, "fetch_repository_manifest",
                           return_value=("commit-a", manifest)), \
