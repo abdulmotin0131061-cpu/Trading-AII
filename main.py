@@ -1479,6 +1479,7 @@ def get_batch_market_data(symbols_list, api_key, outputsize=100):
 
 
 
+@trace_function("candles.parse_datetime")
 def _parse_candle_datetime(text):
 
     if not text:
@@ -2796,19 +2797,15 @@ def _rank_by_similarity(features, candidates):
 
 
         if isinstance(fs, str):
-
             try:
-
                 fs = json.loads(fs)
-
             except (TypeError, ValueError):
-
+                candidate_evidence.append({"candidate_id": row.get("id"), "accepted": False,
+                                           "distance": None, "reason": "invalid_feature_json"})
                 continue
-
-
-
         if not isinstance(fs, dict):
-
+            candidate_evidence.append({"candidate_id": row.get("id"), "accepted": False,
+                                       "distance": None, "reason": "features_not_dictionary"})
             continue
 
 
