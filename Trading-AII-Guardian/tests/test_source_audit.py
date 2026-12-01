@@ -74,6 +74,20 @@ def indicator_new(values):
         self.assertEqual(validate_trace_coverage(report, fail_on_uninstrumented=True), [])
         self.assertEqual(report["counts"]["full_intermediate_capture"], 0)
 
+    def test_outcome_trace_is_emitted_only_after_source_trade_commit(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        node = next(
+            item for item in ast.walk(tree)
+            if isinstance(item, ast.FunctionDef) and item.name == "check_result"
+        )
+        function_source = ast.get_source_segment(source, node)
+        commit_gate = function_source.index("if not complete_trade_and_learn")
+        outcome_event = function_source.index('component="outcome.verification"')
+        self.assertLess(commit_gate, outcome_event)
+        self.assertIn('"source_trade_commit_succeeded": True', function_source)
+
     def test_live_http_request_records_success_and_retry_failure_evidence(self):
         source_path = Path(__file__).resolve().parents[2] / "main.py"
         source = source_path.read_text(encoding="utf-8")
