@@ -21,7 +21,8 @@ Implemented on the feature branch:
 - Redaction of common secret fields and API query credentials.
 - Issue fingerprinting, persistent issue status, and notification cooldowns.
 - Optional Telegram issue alerts and Asia/Dhaka daily reports, persisted in Guardian PostgreSQL.
-- Private Telegram issue controls: /issues, /ack, /ignore, /fixed (user-reported only), and /reopen; only the configured chat can issue commands.
+- Private Telegram issue/proposal controls: /issues, /ack, /ignore, /fixed (user-reported only), /reopen, /proposals, /approve-test and /reject-proposal; only the configured chat can issue commands.
+- Evidence-linked root-cause hypotheses and persisted improvement proposals with explicit test plans; user approval only authorizes isolated testing, not live release.
 - Acknowledged/ignored non-critical issues are suppressed; critical issues may be escalated again with an explanation.
 - Read-only GitHub tree/hash monitoring detects added, changed and deleted files, stores snapshots, and reports changes without modifying or deploying code; selected Python files also receive AST function-body hash comparison.
 - Purpose/dependency inventory parses source modules, function names, docstrings, call edges and runtime-observation windows (heuristic, not semantic proof).
@@ -96,6 +97,8 @@ hidden intermediate calculations after the fact.
 - `guardian/issue_commands.py`: private Telegram issue acknowledgement and feedback commands.
 - `guardian/purpose_map.py`: static module-purpose and dependency inventory.
 - `guardian/health.py`: Guardian, market-data, optional source DB and resource health checks.
+- `guardian/root_cause.py`: trace-linked, evidence-only root-cause hypotheses.
+- `guardian/improvement_advisor.py`: evidence-gated improvement proposal plans; no automatic patch or live edit.
 - `guardian/backtest.py`: isolated chronological expanding-window ML walk-forward evaluator.
 - `docs/`: trace contract and source-bot environment template.
 - `DEPLOYMENT.md`: generic worker deployment requirements.
@@ -114,6 +117,8 @@ cp .env.example .env
 python -m guardian.init_db
 python -m guardian.smoke_test
 python -m guardian.source_audit ../main.py
+python -m guardian.purpose_map ../main.py
+python -m guardian.backtest --symbol EUR/USD --side BUY --timeframe 1m
 python -m guardian.runner
 ```
 
@@ -144,8 +149,9 @@ Trading-AII bot uses its own root-level `.env` based on
 2. Instrument candle validation, data preparation and all early-return gates.
 3. Instrument historical SQL candidates, similarity distances, ranking and
    recency-weighted calculations without dumping unbounded history.
-4. Instrument ML feature construction, logits, loss, gradients, weight updates,
-   and add out-of-sample/walk-forward validation metrics.
+4. Finish ML formula/trace coverage. A chronological expanding-window
+   walk-forward evaluator now exists for stored ML features/outcomes; validate
+   its source DB data and add a full candle/strategy backtest separately.
 5. Add trace-coverage enforcement so a changed calculation cannot silently
    lose its audit event.
 6. Add system/API/data-quality health metrics, database retention/backup policy,
@@ -180,3 +186,13 @@ python -m guardian.backtest --symbol EUR/USD --side BUY --timeframe 1m --limit 5
 Set GUARDIAN_DATABASE_URL as well if the validation report should be saved to
 guardian_validation_runs. This is ML feature/outcome walk-forward validation,
 not a full strategy/candle backtest and not proof of future profitability.
+
+
+## Improvement proposals and approvals
+
+Important evidence-backed findings may create a saved draft proposal. Use /proposals
+in the configured private Telegram chat to review it. /approve-test <proposal-id>
+records approval to begin isolated testing only; it does not authorize editing the
+live bot, changing live strategy, merging, or deploying. /reject-proposal records a
+rejection. Proposal history is stored in Guardian PostgreSQL. Automatic code-patch
+generation and test execution are not yet implemented.
