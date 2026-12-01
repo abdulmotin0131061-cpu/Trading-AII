@@ -5243,10 +5243,16 @@ def check_result():
             record_stage(
                 trace_id=_trace_id, component="outcome.verification",
                 operation="twelve_data_expiry_open_comparison", symbol=symbol,
-                inputs={"side": side, "entry_time": str(start_time), "expiry_time": str(expiry),
+                timeframe=trade.get("timeframe", TIMEFRAME),
+                inputs={"side": side, "timeframe": trade.get("timeframe", TIMEFRAME),
+                        "entry_time": str(start_time), "expiry_time": str(expiry),
                         "entry_price": entry_price, "exit_price": exit_price,
+                        "indicator_confidence": _decision_meta.get("indicator_confidence"),
+                        "ml_status": _decision_meta.get("ml_status"),
+                        "historical_evidence_status": _decision_meta.get("historical_evidence_status"),
+                        "market_condition": _decision_meta.get("market_condition"),
                         "price_source": "Twelve Data candle open"},
-                outputs={"result": result},
+                outputs={"result": result, "market_condition": _decision_meta.get("market_condition")},
                 decision={"comparison": "BUY: exit>entry; SELL: exit<entry",
                           "draw_when_equal": True},
                 data_quality={"entry_observed": True, "exit_observed": True,
@@ -5872,7 +5878,14 @@ def run_scanner():
 
         "ml_probability": ml_result.get("probability"),
 
-        "final_decision_meta": {**final, "guardian_trace_id": best.get("guardian_trace_id")},
+        "final_decision_meta": {
+            **final,
+            "guardian_trace_id": best.get("guardian_trace_id"),
+            "indicator_confidence": conf,
+            "ml_status": ml_result.get("status"),
+            "historical_evidence_status": historical.get("evidence_status"),
+            "market_condition": (best.get("atr_context") or {}).get("state", "UNKNOWN"),
+        },
 
         "indicators_status": {
 
