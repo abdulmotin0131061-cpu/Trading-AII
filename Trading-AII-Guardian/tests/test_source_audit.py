@@ -1,6 +1,6 @@
 import unittest
 
-from guardian.source_audit import audit_source
+from guardian.source_audit import audit_source, validate_trace_coverage
 
 
 class SourceAuditTests(unittest.TestCase):
@@ -53,6 +53,24 @@ def indicator_ema(values):
 """
         report = audit_source(source)
         self.assertEqual(report["functions"][0]["trace_level"], "BOUNDARY_ONLY")
+
+    def test_coverage_policy_rejects_new_uninstrumented_calculations(self):
+        report = audit_source("""
+def indicator_new(values):
+    return sum(values)
+""")
+        violations = validate_trace_coverage(report, fail_on_uninstrumented=True)
+        self.assertEqual(len(violations), 1)
+        self.assertIn("indicator_new", violations[0])
+
+    def test_coverage_policy_allows_explicit_partial_trace_without_claiming_complete(self):
+        report = audit_source("""
+def indicator_new(values):
+    _guardian_formula_trace('indicator.new', 'sum', intermediates={'n': len(values)})
+    return sum(values)
+""")
+        self.assertEqual(validate_trace_coverage(report, fail_on_uninstrumented=True), [])
+        self.assertEqual(report["counts"]["full_intermediate_capture"], 0)
 
     def test_aggregated_helpers_are_identified(self):
         source = """
