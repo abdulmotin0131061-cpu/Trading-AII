@@ -6,10 +6,13 @@ from typing import Any
 
 from .audit_store import (
     get_issue, get_runtime_state, recent_issues, update_issue_status, set_runtime_state,
+    recent_improvement_proposals, get_improvement_proposal,
+    update_improvement_proposal_status,
 )
 from .notifications import configured_chat_id, poll_telegram_updates, send_telegram
 
 ISSUE_ID = re.compile(r"^guardian-[0-9a-f]{24}$")
+PROPOSAL_ID = re.compile(r"^guardian-proposal-[0-9a-f]{12}$")
 
 
 def _reply_for_command(text: str) -> str | None:
@@ -22,7 +25,18 @@ def _reply_for_command(text: str) -> str | None:
             "/ack guardian-<24hex> [note] — acknowledge; suppress ordinary repeats\n"
             "/ignore guardian-<24hex> [note] — suppress unless critical risk\n"
             "/fixed guardian-<24hex> [note] — you report a fix; Guardian has NOT verified it\n"
-            "/reopen guardian-<24hex> [note] — ask Guardian to investigate again"
+            "/reopen guardian-<24hex> [note] — ask Guardian to investigate again\\n"
+            "/proposals — show saved improvement proposals\\n"
+            "/approve-test guardian-proposal-<12hex> — approve isolated testing only\\n"
+            "/reject-proposal guardian-proposal-<12hex> — reject the proposal"
+        )
+    if command == "/proposals":
+        items = recent_improvement_proposals(30)
+        if not items:
+            return "Guardian: এখনো কোনো Improvement Proposal নেই।"
+        return "Guardian improvement proposals:\\n" + "\\n".join(
+            f"{x['status']} | {x['risk_level']} | {x['proposal_id']} | {x['title']}"
+            for x in items[:10]
         )
     if command == "/issues":
         items = [x for x in recent_issues(50)
@@ -33,6 +47,24 @@ def _reply_for_command(text: str) -> str | None:
             f"{x['severity'].upper()} | {x['status']} | {x['issue_id']} | {x['title']}"
             for x in items
         )
+    if command in {"/approve-test", "/reject-proposal"}:
+        if len(parts) < 2 or not PROPOSAL_ID.fullmatch(parts[1]):
+            return "Proposal ID সঠিক নয়। /proposals দিয়ে ID দেখুন।"
+        proposal_id = parts[1]
+        proposal = get_improvement_proposal(proposal_id)
+        if not proposal:
+            return f"Proposal পাওয়া যায়নি: {proposal_id}"
+        status = "approved_for_testing" if command == "/approve-test" else "rejected"
+        try:
+            update_improvement_proposal_status(proposal_id, status, parts[2] if len(parts) > 2 else None)
+        except ValueError as exc:
+            return f"এই Proposal transition অনুমোদিত নয়: {exc}"
+        if status == "approved_for_testing":
+            return (
+                f"{proposal_id} — isolated testing-এর জন্য অনুমোদিত। "
+                "এটি Live Code/Strategy পরিবর্তন বা Deployment-এর অনুমতি নয়।"
+            )
+        return f"{proposal_id} — proposal rejected; কোনো code পরিবর্তন করা হয়নি।"
     if command not in {"/ack", "/ignore", "/fixed", "/reopen"}:
         return None
     if len(parts) < 2 or not ISSUE_ID.fullmatch(parts[1]):
