@@ -22,6 +22,7 @@ def analyze_recent_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "sample_operations": [e.get("operation") for e in samples],
                     "sample_errors": [e.get("error") for e in samples],
                     "window_event_count": len(events),
+                    "latest_event_at": max((str(e.get("occurred_at")) for e in samples if e.get("occurred_at")), default=""),
                     "confidence": "evidence-backed pattern; root cause not yet proven",
                 },
             })
@@ -48,6 +49,9 @@ def analyze_recent_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "win_rate_percent": round(win_rate, 2),
                     "minimum_sample": 10,
                     "threshold_percent": 40.0,
+                    "latest_event_at": max((str(e.get("occurred_at")) for e in events
+                                            if e.get("component") == "outcome.verification"
+                                            and e.get("occurred_at")), default=""),
                     "confidence": "descriptive recent sample only; not proof of root cause",
                 },
             })
@@ -66,6 +70,7 @@ def analyze_recent_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "evidence": {
                 "incomplete_event_count": len(incomplete),
                 "sample_components": [e.get("component") for e in incomplete[:10]],
+                "latest_event_at": max((str(e.get("occurred_at")) for e in incomplete if e.get("occurred_at")), default=""),
                 "confidence": "directly observed missing/truncated evidence",
             },
         })
