@@ -121,6 +121,7 @@ def build_daily_report(report_day: date | None = None) -> dict[str, Any]:
 def send_daily_report(report: dict[str, Any]) -> bool:
     perf = report.get("trading_performance", {})
     health = report.get("latest_system_health")
+    trace_writer = (health or {}).get("checks", {}).get("trace_writer", {})
     text = (
         f"Trading-AII Guardian daily report — {report['date']} (Asia/Dhaka)\n"
         f"Signals: {report.get('signals_created', 0)} | Verified trades: {report.get('verified_trades', 0)} | "
