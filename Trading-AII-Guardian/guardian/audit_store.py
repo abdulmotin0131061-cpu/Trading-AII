@@ -120,3 +120,24 @@ def recent_issues(limit: int = 50) -> list[dict[str, Any]]:
     keys = ("issue_id", "fingerprint", "title", "severity", "status",
             "first_seen_at", "last_seen_at", "acknowledged_at", "resolved_at", "evidence")
     return [dict(zip(keys, row)) for row in rows]
+
+
+
+def claim_issue_notification(issue_id: str, cooldown_hours: int = 6) -> bool:
+    """Atomically allow at most one notification per issue per cooldown window."""
+    if not 1 <= cooldown_hours <= 168:
+        raise ValueError("cooldown_hours must be between 1 and 168")
+    with _connect() as conn:
+        row = conn.execute(
+            """
+            INSERT INTO guardian_notification_log(issue_id, last_sent_at)
+            VALUES (%s, NOW())
+            ON CONFLICT (issue_id) DO UPDATE
+              SET last_sent_at=NOW()
+              WHERE guardian_notification_log.last_sent_at
+                    < NOW() - (%s * INTERVAL '1 hour')
+            RETURNING issue_id
+            """,
+            (issue_id, cooldown_hours),
+        ).fetchone()
+    return row is not None
