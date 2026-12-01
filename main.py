@@ -1798,7 +1798,9 @@ def indicator_trend(df):
 
 
     if any(pd.isna(x) for x in [sma20.iloc[-2], sma20.iloc[-1], sma50.iloc[-2], sma50.iloc[-1]]):
-
+        _guardian_formula_trace("indicator.trend", "sma_history_availability_gate",
+            inputs={"candle_count": len(df)}, parameters={"sma_fast": 20, "sma_slow": 50},
+            decision={"signal": "HOLD", "accepted": False, "reason": "sma_values_unavailable"})
         return _opinion("HOLD", 0.0, "Not enough SMA20/SMA50 data"), {}
 
 
@@ -1823,7 +1825,11 @@ def indicator_trend(df):
     if bullish:
 
         strength = min(1.0, 0.65 + abs(price - s20) / max(abs(s20), 1e-12) * 20)
-
+        _guardian_formula_trace("indicator.trend", "bullish_sma_alignment_decision",
+            inputs={"price": price, "sma20": s20, "sma50": s50},
+            intermediates={"distance_from_sma20": abs(price - s20),
+                           "strength": strength},
+            decision={"signal": "BUY", "accepted": True})
         return (
 
             _opinion("BUY", strength, "Price above rising SMA20; SMA20 above SMA50"),
@@ -1837,7 +1843,11 @@ def indicator_trend(df):
     if bearish:
 
         strength = min(1.0, 0.65 + abs(price - s20) / max(abs(s20), 1e-12) * 20)
-
+        _guardian_formula_trace("indicator.trend", "bearish_sma_alignment_decision",
+            inputs={"price": price, "sma20": s20, "sma50": s50},
+            intermediates={"distance_from_sma20": abs(price - s20),
+                           "strength": strength},
+            decision={"signal": "SELL", "accepted": True})
         return (
 
             _opinion("SELL", strength, "Price below falling SMA20; SMA20 below SMA50"),
@@ -1848,6 +1858,9 @@ def indicator_trend(df):
 
 
 
+    _guardian_formula_trace("indicator.trend", "unaligned_sma_decision",
+        inputs={"price": price, "sma20": s20, "sma50": s50},
+        decision={"signal": "HOLD", "accepted": False, "reason": "alignment_conditions_not_met"})
     return (
 
         _opinion("HOLD", 0.0, "SMA20/SMA50 and price are not fully aligned"),
@@ -2417,21 +2430,28 @@ def indicator_candle(df):
 
 
     if bullish and not bearish:
-
         names = [n for n, f in (("bullish pin", bullish_pin), ("bullish engulfing", bullish_engulfing), ("morning star", morning_star)) if f]
-
+        _guardian_formula_trace("indicator.candle", "bullish_pattern_decision",
+            inputs={"bullish_patterns": names, "bearish_pattern": bearish},
+            intermediates={"body_to_range_strength": body3 / range3, "strength": strength},
+            decision={"signal": "BUY", "accepted": True})
         return _opinion("BUY", strength, ", ".join(names)), strength
 
 
 
     if bearish and not bullish:
-
         names = [n for n, f in (("bearish pin", bearish_pin), ("bearish engulfing", bearish_engulfing), ("evening star", evening_star)) if f]
-
+        _guardian_formula_trace("indicator.candle", "bearish_pattern_decision",
+            inputs={"bearish_patterns": names, "bullish_pattern": bullish},
+            intermediates={"body_to_range_strength": body3 / range3, "strength": strength},
+            decision={"signal": "SELL", "accepted": True})
         return _opinion("SELL", strength, ", ".join(names)), strength
 
 
 
+    _guardian_formula_trace("indicator.candle", "no_decisive_pattern",
+        decision={"signal": "HOLD", "accepted": False,
+                  "bullish_pattern": bullish, "bearish_pattern": bearish})
     return _opinion("HOLD", 0.0, "No decisive candle pattern"), 0.0
 
 
