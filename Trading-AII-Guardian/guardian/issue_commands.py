@@ -11,6 +11,7 @@ from .audit_store import (
 )
 from .notifications import configured_chat_id, poll_telegram_updates, send_telegram
 from .health import check_health
+from .backtest import run_source_walk_forward
 
 ISSUE_ID = re.compile(r"^guardian-[0-9a-f]{24}$")
 PROPOSAL_ID = re.compile(r"^guardian-proposal-[0-9a-f]{12}$")
@@ -33,7 +34,37 @@ def _reply_for_command(text: str) -> str | None:
             "/mode — show current mode\n"
             "/mode observer|investigator|improvement — change Guardian operating mode\n"
             "/health — Guardian database, trace-writer and system health summary\n"
-            "/purpose [function_name] — source function purpose and runtime-observation map"
+            "/purpose [function_name] — source function purpose and runtime-observation map\n"
+            "/validate SYMBOL BUY|SELL TIMEFRAME — read-only ML walk-forward evaluation"
+        )
+    if command == "/validate":
+        args = text.strip().split()
+        if len(args) != 4:
+            return "ব্যবহার: /validate EUR/USD BUY 1min — এটি শুধু read-only historical ML validation চালায়; live strategy বা trade বদলায় না।"
+        symbol, side, timeframe = args[1], args[2].upper(), args[3]
+        if side not in {"BUY", "SELL"}:
+            return "Side অবশ্যই BUY অথবা SELL হতে হবে।"
+        try:
+            report = run_source_walk_forward(symbol, side, timeframe)
+        except Exception as exc:
+            return (
+                "Read-only validation চালানো যায়নি। "
+                f"কারণ: {type(exc).__name__}. "
+                "TRADING_AII_READONLY_DATABASE_URL এবং Guardian database configuration যাচাই করুন।"
+            )
+        metrics = report.get("pooled_out_of_sample_metrics") or {}
+        return (
+            f"Walk-forward validation: {report.get('status')}\\n"
+            f"Market: {report.get('symbol')} | {report.get('side')} | {report.get('timeframe')}\\n"
+            f"Usable samples: {report.get('usable_samples', 0)} | "
+            f"Rejected rows: {report.get('rejected_rows', 0)} | "
+            f"Folds: {report.get('fold_count', 0)}\\n"
+            f"OOS accuracy: {metrics.get('accuracy_percent', 'Unavailable')}% | "
+            f"Majority baseline: {metrics.get('majority_baseline_accuracy_percent', 'Unavailable')}%\\n"
+            f"Brier score: {metrics.get('brier_score', 'Unavailable')} | "
+            f"Log loss: {metrics.get('log_loss', 'Unavailable')}\\n"
+            f"Persistence: {report.get('persistence_status', 'Unavailable')}\\n"
+            "এটি stored ML feature/outcome mapping পরীক্ষা করে, full strategy backtest নয় এবং লাভের নিশ্চয়তা নয়।"
         )
     if command == "/purpose":
         inventories = recent_purpose_inventories(10)
