@@ -19,6 +19,7 @@ class Settings:
     code_poll_seconds: int = int(os.getenv("GUARDIAN_CODE_POLL_SECONDS", "300"))
     source_github_python_paths: str = os.getenv("TRADING_AII_GITHUB_PYTHON_PATHS", "main.py")
     market_data_stale_seconds: int = int(os.getenv("GUARDIAN_MARKET_DATA_STALE_SECONDS", "300"))
+    market_data_host: str = os.getenv("GUARDIAN_MARKET_DATA_HOST", "api.twelvedata.com")
 
 
 settings = Settings()
