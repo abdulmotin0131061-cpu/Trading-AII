@@ -10,6 +10,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -279,4 +280,94 @@ def save_validation_run(symbol: str, side: str, timeframe: str,
             """INSERT INTO guardian_validation_runs(symbol, side, timeframe, report)
                VALUES (%s, %s, %s, %s)""",
             (symbol, side, timeframe, Jsonb(report)),
+        )
+
+
+
+def create_improvement_proposal(proposal: dict[str, Any]) -> str:
+    """Create one active proposal per issue; duplicate polls reuse the existing draft."""
+    issue_id = str(proposal["issue_id"])
+    with _connect() as conn:
+        existing = conn.execute(
+            """SELECT proposal_id FROM guardian_improvement_proposals
+               WHERE issue_id=%s AND status IN ('draft','approved_for_testing','testing')
+               ORDER BY created_at DESC LIMIT 1""",
+            (issue_id,),
+        ).fetchone()
+        if existing:
+            return existing[0]
+        proposal_id = "guardian-proposal-" + uuid4().hex[:12]
+        conn.execute(
+            """INSERT INTO guardian_improvement_proposals
+               (proposal_id, issue_id, title, rationale, proposed_action, risk_level,
+                validation_plan, evidence, status)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'draft')""",
+            (proposal_id, issue_id, proposal["title"], proposal["rationale"],
+             proposal["proposed_action"], proposal["risk_level"],
+             Jsonb(proposal["validation_plan"]),
+             Jsonb({"evidence": proposal.get("evidence", {}),
+                    "investigation": proposal.get("investigation", {}),
+                    "safety": proposal.get("safety", {})})),
+        )
+    return proposal_id
+
+
+def get_improvement_proposal(proposal_id: str) -> dict[str, Any] | None:
+    with _connect() as conn:
+        row = conn.execute(
+            """SELECT proposal_id, issue_id, title, rationale, proposed_action,
+                      risk_level, validation_plan, evidence, status, user_decisions,
+                      created_at, updated_at
+               FROM guardian_improvement_proposals WHERE proposal_id=%s""",
+            (proposal_id,),
+        ).fetchone()
+    if not row:
+        return None
+    keys = ("proposal_id", "issue_id", "title", "rationale", "proposed_action",
+            "risk_level", "validation_plan", "evidence", "status", "user_decisions",
+            "created_at", "updated_at")
+    return dict(zip(keys, row))
+
+
+def recent_improvement_proposals(limit: int = 20) -> list[dict[str, Any]]:
+    if not 1 <= limit <= 100:
+        raise ValueError("limit must be between 1 and 100")
+    with _connect() as conn:
+        rows = conn.execute(
+            """SELECT proposal_id, issue_id, title, risk_level, status, created_at
+               FROM guardian_improvement_proposals
+               ORDER BY updated_at DESC LIMIT %s""",
+            (limit,),
+        ).fetchall()
+    keys = ("proposal_id", "issue_id", "title", "risk_level", "status", "created_at")
+    return [dict(zip(keys, row)) for row in rows]
+
+
+def update_improvement_proposal_status(proposal_id: str, status: str,
+                                       note: str | None = None) -> None:
+    transitions = {
+        "draft": {"approved_for_testing", "rejected"},
+        "approved_for_testing": {"testing", "rejected"},
+        "testing": {"passed", "failed"},
+        "passed": {"rejected"},
+        "failed": {"draft", "rejected"},
+        "rejected": set(),
+    }
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT status FROM guardian_improvement_proposals WHERE proposal_id=%s FOR UPDATE",
+            (proposal_id,),
+        ).fetchone()
+        if not row:
+            raise KeyError("Improvement proposal not found")
+        current = row[0]
+        if status not in transitions.get(current, set()):
+            raise ValueError(f"Invalid proposal transition: {current} -> {status}")
+        conn.execute(
+            """UPDATE guardian_improvement_proposals
+               SET status=%s, updated_at=NOW(),
+                   user_decisions=user_decisions || jsonb_build_array(
+                     jsonb_build_object('at', NOW(), 'status', %s, 'note', %s))
+               WHERE proposal_id=%s""",
+            (status, status, note, proposal_id),
         )
