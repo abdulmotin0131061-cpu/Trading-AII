@@ -157,6 +157,8 @@ def check_health() -> dict[str, Any]:
         "status": "degraded",
         "checks": {},
     }
+    from .trace import get_trace_writer_health
+    result["checks"]["trace_writer"] = get_trace_writer_health()
     if not settings.audit_database_url:
         result["checks"]["audit_database"] = {"status": "not_configured"}
         return result
@@ -178,7 +180,7 @@ def check_health() -> dict[str, Any]:
     result["checks"]["network"] = _network_health()
     statuses = [item.get("status") for item in result["checks"].values()]
     result["status"] = (
-        "ok" if all(status in {"ok", "not_configured"} for status in statuses)
+        "ok" if all(status in {"ok", "not_configured", "idle"} for status in statuses)
         else "degraded"
     )
     return result
@@ -193,7 +195,8 @@ def health_findings(health: dict[str, Any]) -> list[dict[str, Any]]:
                 "component": f"system_health.{name}",
                 "symptom": f"{status}_health_check",
                 "title": f"Guardian health check: {name} is {status}",
-                "severity": "critical" if name == "audit_database" else "warning",
+                "severity": "critical" if name in {"audit_database", "trace_writer"}
+                and status == "error" else "warning",
                 "evidence": {
                     **check,
                     "health_checked_at": health.get("checked_at"),
