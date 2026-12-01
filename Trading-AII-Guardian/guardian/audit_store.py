@@ -129,14 +129,12 @@ def update_issue_status(issue_id: str, status: str, note: str | None = None) -> 
                 resolved_at=CASE WHEN %s='resolved' THEN NOW()
                                  WHEN %s<>'resolved' THEN NULL
                                  ELSE resolved_at END,
-                user_decisions=CASE WHEN %s IS NULL THEN user_decisions
-                    ELSE user_decisions || jsonb_build_array(
-                      jsonb_build_object('at', NOW(), 'status', %s, 'note', %s))
-                    END,
+                user_decisions=user_decisions || jsonb_build_array(
+                    jsonb_build_object('at', NOW(), 'status', %s, 'note', %s)),
                 last_seen_at=NOW()
             WHERE issue_id=%s
             """,
-            (status, status, status, status, status, note, status, note, issue_id),
+            (status, status, status, status, status, status, note, issue_id),
         )
 
 
