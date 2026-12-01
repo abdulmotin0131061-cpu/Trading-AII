@@ -19,9 +19,9 @@ _SECRET_KEY_PARTS = ("token", "api_key", "apikey", "password", "passwd",
                      "secret", "authorization", "database_url", "dsn",
                      "credential", "chat_id")
 _QUERY_SECRET = re.compile(
-    r"(?i)([?&](?:apikey|api_key|token|password|secret)=)[^&\\s]+"
+    r"(?i)([?&](?:apikey|api_key|token|password|secret)=)[^&\s]+"
 )
-_TELEGRAM_TOKEN = re.compile(r"(?i)(bot)\\d{6,}:[A-Za-z0-9_-]{20,}")
+_TELEGRAM_TOKEN = re.compile(r"(?i)(bot)\d{6,}:[A-Za-z0-9_-]{20,}")
 
 
 def _safe_value(value: Any, key: str = "") -> Any:
@@ -30,7 +30,7 @@ def _safe_value(value: Any, key: str = "") -> Any:
     if any(part in normalized_key for part in _SECRET_KEY_PARTS):
         return "[REDACTED]"
     if isinstance(value, str):
-        return _QUERY_SECRET.sub(r"\1[REDACTED]", value)
+        return _TELEGRAM_TOKEN.sub(r"\1[REDACTED]", _QUERY_SECRET.sub(r"\1[REDACTED]", value))
     if value is None or isinstance(value, bool):
         return value
     if isinstance(value, (int, float)):
