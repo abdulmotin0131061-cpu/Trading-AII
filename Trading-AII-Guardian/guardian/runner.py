@@ -17,6 +17,7 @@ from .audit_store import get_issue, record_issue_system_escalation
 from .issue_commands import process_telegram_commands
 from .issue_tracker import has_new_evidence_since_user_action
 from .health import check_health, health_findings
+from .root_cause import investigate_issue
 
 TZ = ZoneInfo("Asia/Dhaka")
 logger = logging.getLogger("trading_aii_guardian.runner")
@@ -76,6 +77,15 @@ def run_once():
         cooldown = 1 if severity == "critical" else 6
         if claim_issue_notification(issue_id, cooldown_hours=cooldown):
             diagnosis = format_diagnosis(finding)
+            if severity in {"warning", "critical"}:
+                investigation = investigate_issue(finding, events)
+                diagnosis += "\\n\\nEvidence-linked investigation (hypotheses, not confirmed causes):"
+                for hypothesis in investigation["hypotheses"][:2]:
+                    diagnosis += (
+                        "\\n- " + str(hypothesis.get("candidate"))
+                        + " | confidence: " + str(hypothesis.get("confidence"))
+                        + " | next: " + str(hypothesis.get("next_verification"))
+                    )
             if issue_status in {"acknowledged", "ignored", "user_reported_fixed"}:
                 diagnosis += (
                     "\n\nএই সমস্যাটি আগে তোমাকে জানানো/তোমার দ্বারা acknowledge করা হয়েছিল। "
