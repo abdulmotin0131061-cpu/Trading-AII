@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from .audit_store import initialize_database, _connect, claim_issue_notification, release_issue_notification, last_sent_daily_report_day
 from .analysis import analyze_recent_events, format_diagnosis
@@ -13,7 +13,7 @@ from .llm_analysis import analyze_issue_with_llm
 from .reports import build_daily_report, send_daily_report
 from .code_monitor import check_source_changes
 from .config import settings
-from .audit_store import get_issue, record_issue_system_escalation
+from .audit_store import get_issue, record_issue_system_escalation, set_runtime_state, create_improvement_proposal
 from .issue_commands import process_telegram_commands
 from .issue_tracker import has_new_evidence_since_user_action
 from .health import check_health, health_findings
@@ -44,6 +44,8 @@ def run_once():
     global _last_code_poll_monotonic, _last_health_poll_monotonic
     global _last_audit_db_failure_alert_monotonic
     now_monotonic = time.monotonic()
+    # Persist an explicit worker heartbeat for the independent watchdog.
+    set_runtime_state("worker_heartbeat_at", datetime.now(timezone.utc).isoformat())
     findings = []
     if now_monotonic - _last_health_poll_monotonic >= 300:
         _last_health_poll_monotonic = now_monotonic
