@@ -382,3 +382,46 @@ def update_improvement_proposal_status(proposal_id: str, status: str,
                WHERE proposal_id=%s""",
             (status, status, note, proposal_id),
         )
+
+
+def latest_purpose_inventory(repository: str, git_ref: str,
+                             source_path: str) -> dict[str, Any] | None:
+    with _connect() as conn:
+        row = conn.execute(
+            """SELECT commit_sha, inventory, created_at, updated_at
+               FROM guardian_purpose_inventories
+               WHERE repository=%s AND git_ref=%s AND source_path=%s
+               ORDER BY updated_at DESC LIMIT 1""",
+            (repository, git_ref, source_path),
+        ).fetchone()
+    if not row:
+        return None
+    return dict(zip(("commit_sha", "inventory", "created_at", "updated_at"), row))
+
+
+def save_purpose_inventory(repository: str, git_ref: str, source_path: str,
+                            commit_sha: str, inventory: dict[str, Any]) -> None:
+    with _connect() as conn:
+        conn.execute(
+            """INSERT INTO guardian_purpose_inventories
+               (repository, git_ref, source_path, commit_sha, inventory)
+               VALUES (%s, %s, %s, %s, %s)
+               ON CONFLICT(repository, git_ref, source_path, commit_sha)
+               DO UPDATE SET inventory=EXCLUDED.inventory, updated_at=NOW()""",
+            (repository, git_ref, source_path, commit_sha, Jsonb(inventory)),
+        )
+
+
+def recent_purpose_inventories(limit: int = 20) -> list[dict[str, Any]]:
+    if not 1 <= limit <= 100:
+        raise ValueError("limit must be between 1 and 100")
+    with _connect() as conn:
+        rows = conn.execute(
+            """SELECT repository, git_ref, source_path, commit_sha,
+                      inventory, updated_at
+               FROM guardian_purpose_inventories
+               ORDER BY updated_at DESC LIMIT %s""",
+            (limit,),
+        ).fetchall()
+    keys = ("repository", "git_ref", "source_path", "commit_sha", "inventory", "updated_at")
+    return [dict(zip(keys, row)) for row in rows]
