@@ -1631,7 +1631,9 @@ def _wilder_adx_components(df, period=14):
 
 
     if len(df) < 2 * period + 2:
-
+        _guardian_formula_trace("indicator.adx.wilder_components", "minimum_history_gate",
+            inputs={"row_count": len(df)}, parameters={"minimum_rows": 2 * period + 2, "period": period},
+            decision={"accepted": False, "reason": "insufficient_adx_history"})
         return (np.nan, np.nan, np.nan)
 
 
@@ -1941,7 +1943,9 @@ def indicator_bollinger(df):
 
 
     if pd.isna(mid.iloc[-1]) or pd.isna(std.iloc[-1]):
-
+        _guardian_formula_trace("indicator.bollinger", "rolling_window_availability_gate",
+            inputs={"row_count": len(df)}, parameters={"period": 20},
+            decision={"accepted": False, "reason": "rolling_mean_or_std_unavailable"})
         return _opinion("HOLD", 0.0, "Bollinger data unavailable"), np.nan, np.nan, np.nan
 
 
@@ -2011,7 +2015,9 @@ def indicator_volume(df):
 
 
     if len(volume) < 20:
-
+        _guardian_formula_trace("indicator.volume", "minimum_volume_history_gate",
+            inputs={"volume_rows": len(volume)}, parameters={"minimum_rows": 20},
+            decision={"accepted": False, "reason": "not_enough_volume_data"})
         return _opinion("HOLD", 0.0, "Not enough volume data"), 1.0
 
 
@@ -2023,7 +2029,9 @@ def indicator_volume(df):
 
 
     if avg <= 0:
-
+        _guardian_formula_trace("indicator.volume", "positive_average_volume_gate",
+            inputs={"rolling_average_volume": avg, "current_volume": current},
+            decision={"accepted": False, "reason": "zero_or_negative_average_volume"})
         return _opinion("HOLD", 0.0, "No usable volume"), 1.0
 
 
@@ -2251,7 +2259,8 @@ def indicator_vwap(df):
 
 
     if total <= 0:
-
+        _guardian_formula_trace("indicator.vwap", "positive_total_volume_gate",
+            inputs={"total_volume": total}, decision={"accepted": False, "reason": "no_usable_volume"})
         return _opinion("HOLD", 0.0, "No usable volume for VWAP"), np.nan, np.nan
 
 
@@ -2299,7 +2308,9 @@ def indicator_vwap(df):
 def indicator_candle(df):
 
     if len(df) < 3:
-
+        _guardian_formula_trace("indicator.candle", "minimum_pattern_history_gate",
+            inputs={"candle_count": len(df)}, parameters={"minimum_candles": 3},
+            decision={"accepted": False, "reason": "not_enough_candles"})
         return _opinion("HOLD", 0.0, "Not enough candles"), 0.0
 
 
@@ -2421,7 +2432,9 @@ def indicator_atr_context(df):
 
 
     if not np.isfinite(atr_now) or atr_now <= 0 or not np.isfinite(tr_now):
-
+        _guardian_formula_trace("indicator.atr_context", "valid_atr_gate",
+            inputs={"atr": atr_now, "true_range": tr_now},
+            decision={"accepted": False, "reason": "atr_or_true_range_unavailable"})
         return {"state": "UNKNOWN", "atr": np.nan, "ratio": np.nan, "reason": "ATR unavailable"}
 
 
@@ -2461,37 +2474,38 @@ def indicator_atr_context(df):
 
 @trace_function("features.normalize")
 def _normalise_feature(name, value):
-
     x = _safe_float(value, 0.0)
+    formula = "identity"
+    bounds = None
     if name == "rsi_norm":
-
-        return _clamp((x - 50.0) / 50.0, -1.0, 1.0)
-
-    if name == "adx_norm":
-
-        return _clamp(x / 50.0, 0.0, 2.0)
-
-    if name in {"bb_position", "buy_vote_ratio", "sell_vote_ratio"}:
-
-        return _clamp(x, 0.0, 1.0)
-
-    if name in {"ema_spread_norm", "macd_hist_norm", "vwap_distance_norm", "sma20_sma50_norm", "price_sma20_norm"}:
-
-        return _clamp(x, -1.0, 1.0)
-
-    if name == "volume_ratio_norm":
-
-        return _clamp((x - 1.0) / 2.0, -1.0, 2.0)
-
-    if name == "atr_pct_norm":
-
-        return _clamp(x / 0.5, 0.0, 3.0)
-
-    if name in {"candle_strength", "trend_strength", "directional_confidence_norm"}:
-
-        return _clamp(x, 0.0, 1.0)
-
-    return x
+        formula, bounds = "(x - 50) / 50", [-1.0, 1.0]
+        result = _clamp((x - 50.0) / 50.0, -1.0, 1.0)
+    elif name == "adx_norm":
+        formula, bounds = "x / 50", [0.0, 2.0]
+        result = _clamp(x / 50.0, 0.0, 2.0)
+    elif name in {"bb_position", "buy_vote_ratio", "sell_vote_ratio"}:
+        formula, bounds = "clamp(x)", [0.0, 1.0]
+        result = _clamp(x, 0.0, 1.0)
+    elif name in {"ema_spread_norm", "macd_hist_norm", "vwap_distance_norm",
+                  "sma20_sma50_norm", "price_sma20_norm"}:
+        formula, bounds = "clamp(x)", [-1.0, 1.0]
+        result = _clamp(x, -1.0, 1.0)
+    elif name == "volume_ratio_norm":
+        formula, bounds = "(x - 1) / 2", [0.0, 2.0]
+        result = _clamp((x - 1.0) / 2.0, 0.0, 2.0)
+    elif name == "atr_pct_norm":
+        formula, bounds = "x / 0.5", [0.0, 3.0]
+        result = _clamp(x / 0.5, 0.0, 3.0)
+    elif name in {"candle_strength", "trend_strength", "directional_confidence_norm"}:
+        formula, bounds = "clamp(x)", [0.0, 1.0]
+        result = _clamp(x, 0.0, 1.0)
+    else:
+        result = x
+    _guardian_formula_trace("features.normalize", "named_feature_normalization",
+        inputs={"feature_name": name, "raw_value": value, "safe_numeric_value": x},
+        parameters={"formula": formula, "clamp_bounds": bounds},
+        outputs={"normalized_value": result})
+    return result
 
 
 # ============================================================
