@@ -3418,73 +3418,49 @@ def _save_ml_model(symbol, side, weights, bias, feature_names, n_samples, train_
 
 @trace_function("ml.training_data")
 def _fetch_ml_training_data(symbol, side, now):
-
-    """Only trades completed strictly before `now` -- same no-lookahead
-
-    guarantee as the historical evidence pipeline."""
-
+    """Fetch completed WIN/LOSS examples strictly before the training cutoff."""
     try:
-
         with db_conn() as conn:
-
             cur = conn.cursor(cursor_factory=RealDictCursor)
-
             cur.execute(
-
                 """
-
                 SELECT setup_features, result
-
                 FROM trades
-
                 WHERE symbol=%s
-
                   AND timeframe=%s
-
                   AND side=%s
-
                   AND status='COMPLETED'
-
                   AND result IN ('WIN','LOSS')
-
                   AND start_time < %s
-
                   AND setup_features <> '{}'::jsonb
-
                 ORDER BY start_time DESC
-
                 LIMIT %s
-
                 """,
-
                 (symbol, TIMEFRAME, side, now, ML_TRAIN_HISTORY_LIMIT),
-
             )
-
             rows = cur.fetchall()
             cur.close()
-        _guardian_formula_trace("historical.candidate_filter", "sql_candidate_selection",
-            inputs={"symbol": symbol, "side": side, "timeframe": timeframe,
-                    "start_time_exclusive": start_time},
-            parameters={"lookback_limit": HISTORICAL_LOOKBACK,
-                        "result_filter": ["WIN", "LOSS"],
-                        "status_filter": "COMPLETED",
-                        "setup_features_required": True},
-            outputs={"candidate_count": len(rows),
-                     "candidate_ids": [row.get("id") for row in rows[:50]],
-                     "candidate_id_fingerprint": data_fingerprint([row.get("id") for row in rows])},
-            decision={"strict_past_only": True,
-                      "additional_candidate_ids_summary": max(0, len(rows) - 50)})
+        _guardian_formula_trace(
+            "ml.training_data", "past_completed_trade_selection",
+            inputs={"symbol": symbol, "side": side, "cutoff_time": now,
+                    "timeframe": TIMEFRAME},
+            parameters={"minimum_training_samples": ML_MIN_TRAINING_SAMPLES,
+                        "history_limit": ML_TRAIN_HISTORY_LIMIT},
+            outputs={"rows_selected": len(rows),
+                     "win_rows": sum(1 for row in rows if row.get("result") == "WIN"),
+                     "loss_rows": sum(1 for row in rows if row.get("result") == "LOSS")},
+            decision={"strictly_before_cutoff": True, "query_scope": "completed WIN/LOSS only"},
+        )
         return rows
-
     except Exception as exc:
-
+        _guardian_formula_trace(
+            "ml.training_data", "past_completed_trade_selection_error",
+            inputs={"symbol": symbol, "side": side, "cutoff_time": now},
+            outputs={"error_type": type(exc).__name__},
+            decision={"query_succeeded": False}, status="error",
+        )
         print(f"Fetch ML Training Data Error: {exc}")
-
         return []
-
-
-
 
 
 @trace_function("ml.train")
