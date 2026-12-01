@@ -74,6 +74,21 @@ def indicator_new(values):
         self.assertEqual(validate_trace_coverage(report, fail_on_uninstrumented=True), [])
         self.assertEqual(report["counts"]["full_intermediate_capture"], 0)
 
+    def test_live_http_request_records_success_and_retry_failure_evidence(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        node = next(
+            item for item in ast.walk(tree)
+            if isinstance(item, ast.FunctionDef) and item.name == "_request_json"
+        )
+        function_source = ast.get_source_segment(source, node)
+        self.assertIn("provider_http_request_success", function_source)
+        self.assertIn("provider_http_request_failed", function_source)
+        self.assertIn("attempt_count", function_source)
+        self.assertIn("retry_reasons", function_source)
+        self.assertNotIn('"api_key": api_key', function_source)
+
     def test_live_adx_trace_records_smoothing_and_zero_denominator_branches(self):
         source_path = Path(__file__).resolve().parents[2] / "main.py"
         source = source_path.read_text(encoding="utf-8")
