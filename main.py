@@ -1403,16 +1403,29 @@ def _api_url(symbol, api_key, outputsize=None, start_dt=None, end_dt=None):
 def get_market_data(symbol, api_key, outputsize=100):
 
     if not api_key:
-
+        _guardian_formula_trace(
+            "market_data.single_request", "missing_api_key_gate",
+            inputs={"symbol": symbol},
+            decision={"request_sent": False, "reason": "api_key_not_configured"},
+            status="error",
+        )
         return None
 
-    return _extract_values(
-
-        _request_json(_api_url(symbol, api_key, outputsize=outputsize), API_TIMEOUT),
-
-        symbol,
-
+    data = _request_json(_api_url(symbol, api_key, outputsize=outputsize), API_TIMEOUT)
+    values = _extract_values(data, symbol)
+    _guardian_formula_trace(
+        "market_data.single_request", "provider_request_and_extraction",
+        inputs={"symbol": symbol, "interval": INTERVAL, "outputsize": int(outputsize),
+                "timezone": TD_TZ, "timeout_seconds": API_TIMEOUT},
+        intermediates={"response_type": type(data).__name__,
+                       "provider_status": data.get("status") if isinstance(data, dict) else None,
+                       "provider_code": data.get("code") if isinstance(data, dict) else None},
+        outputs={"candle_count": len(values) if values else 0},
+        decision={"request_succeeded": bool(values),
+                  "failure_reason": None if values else "request_or_value_extraction_failed"},
+        status="ok" if values else "error",
     )
+    return values
 
 
 
@@ -1422,16 +1435,31 @@ def get_market_data(symbol, api_key, outputsize=100):
 def get_market_data_window(symbol, api_key, start_dt, end_dt):
 
     if not api_key:
-
+        _guardian_formula_trace(
+            "market_data.window_request", "missing_api_key_gate",
+            inputs={"symbol": symbol, "start_time": start_dt, "end_time": end_dt},
+            decision={"request_sent": False, "reason": "api_key_not_configured"},
+            status="error",
+        )
         return None
 
-    return _extract_values(
-
-        _request_json(_api_url(symbol, api_key, start_dt=start_dt, end_dt=end_dt), API_TIMEOUT),
-
-        symbol,
-
+    data = _request_json(
+        _api_url(symbol, api_key, start_dt=start_dt, end_dt=end_dt), API_TIMEOUT
     )
+    values = _extract_values(data, symbol)
+    _guardian_formula_trace(
+        "market_data.window_request", "provider_window_request_and_extraction",
+        inputs={"symbol": symbol, "start_time": start_dt, "end_time": end_dt,
+                "interval": INTERVAL, "timezone": TD_TZ, "timeout_seconds": API_TIMEOUT},
+        intermediates={"response_type": type(data).__name__,
+                       "provider_status": data.get("status") if isinstance(data, dict) else None,
+                       "provider_code": data.get("code") if isinstance(data, dict) else None},
+        outputs={"candle_count": len(values) if values else 0},
+        decision={"request_succeeded": bool(values),
+                  "failure_reason": None if values else "request_or_value_extraction_failed"},
+        status="ok" if values else "error",
+    )
+    return values
 
 
 
@@ -1441,10 +1469,14 @@ def get_market_data_window(symbol, api_key, start_dt, end_dt):
 def get_batch_market_data(symbols_list, api_key, outputsize=100):
 
     if not api_key or not symbols_list:
-
+        _guardian_formula_trace(
+            "market_data.batch_request", "batch_request_precondition_gate",
+            inputs={"symbol_count": len(symbols_list or []), "api_key_configured": bool(api_key)},
+            decision={"request_sent": False,
+                      "reason": "missing_api_key" if not api_key else "empty_symbol_list"},
+            status="error",
+        )
         return {}
-
-
 
     symbol_param = quote(",".join(symbols_list), safe=",/")
 
@@ -1463,21 +1495,38 @@ def get_batch_market_data(symbols_list, api_key, outputsize=100):
     data = _request_json(url, BATCH_API_TIMEOUT)
 
     if not isinstance(data, dict):
-
+        _guardian_formula_trace(
+            "market_data.batch_request", "batch_provider_response_shape_gate",
+            inputs={"symbol_count": len(symbols_list), "interval": INTERVAL,
+                    "outputsize": int(outputsize), "timezone": TD_TZ},
+            intermediates={"response_type": type(data).__name__},
+            outputs={"successful_symbol_count": 0},
+            decision={"accepted": False, "reason": "provider_response_not_dictionary"},
+            status="error",
+        )
         return {}
 
-
-
     result = {}
-
+    candle_counts = {}
     for symbol in symbols_list:
-
         values = _extract_values(data, symbol)
-
         if values:
-
             result[symbol] = values
+            candle_counts[symbol] = len(values)
 
+    missing_symbols = [symbol for symbol in symbols_list if symbol not in result]
+    _guardian_formula_trace(
+        "market_data.batch_request", "batch_symbol_extraction_summary",
+        inputs={"requested_symbols": symbols_list, "interval": INTERVAL,
+                "outputsize": int(outputsize), "timezone": TD_TZ,
+                "timeout_seconds": BATCH_API_TIMEOUT},
+        intermediates={"candle_counts_by_symbol": candle_counts},
+        outputs={"requested_symbol_count": len(symbols_list),
+                 "successful_symbol_count": len(result),
+                 "missing_symbols": missing_symbols},
+        decision={"all_symbols_succeeded": len(result) == len(symbols_list)},
+        status="ok" if result else "error",
+    )
     return result
 
 
