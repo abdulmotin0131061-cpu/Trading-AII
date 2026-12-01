@@ -25,10 +25,10 @@ Implemented on the feature branch:
 - Evidence-linked root-cause hypotheses and persisted improvement proposals with explicit test plans; user approval only authorizes isolated testing, not live release.
 - Acknowledged/ignored non-critical issues are suppressed; critical issues may be escalated again with an explanation.
 - Read-only GitHub tree/hash monitoring detects added, changed and deleted files, stores snapshots, and reports changes without modifying or deploying code; selected Python files also receive AST function-body hash comparison.
-- Purpose/dependency inventory parses source modules, function names, docstrings, call edges and runtime-observation windows (heuristic, not semantic proof).
+- Purpose/dependency inventory preserves qualified class/nested function names, uniquely resolved static call edges, ambiguous references and runtime-observation windows (heuristic, not semantic proof).
 - Periodic health checks cover Guardian DB, market-data freshness/errors, optional transaction-level read-only source DB access, disk, CPU load, available system memory, database/system clock skew and TCP reachability to market-data/Telegram APIs.
 - An independent watchdog process checks persistent worker heartbeats and sends outage/recovery alerts; it must run as a separate service to detect worker death.
-- Verified outcome performance analysis: WIN/LOSS/DRAW, win/loss rates, streaks, and asset/direction/timeframe/market-condition buckets when source events include those fields.
+- Verified outcome performance analysis: WIN/LOSS/DRAW, win/loss rates, streaks, and asset/direction/timeframe/ATR-volatility/signal-score/ML-status/evidence-status buckets when source events include those fields. The indicator score is not a calibrated probability.
 - Conservative evidence-based checks for repeated errors, incomplete traces,
   and a low recent verified win rate (only after a minimum sample).
 - Hybrid local-first diagnostics: optional Ollama model support, with cloud fallback separately opt-in; both are disabled by default.
@@ -39,10 +39,12 @@ has been provisioned. The draft PR is not merged.
 
 ## Calculation audit: honest coverage statement
 
-The source bot currently emits explicit trace events for market-data batch
-responses, indicator outputs, weighted vote/decision evidence, historical
-evidence, ML prediction/training summaries, final decisions, signal persistence,
-outcome verification, and indicator-weight updates. A bounded function-boundary
+The source bot currently emits explicit trace events for market-data HTTP
+responses/retry attempts, per-symbol batch extraction, candle preparation,
+indicator outputs, weighted vote/decision evidence, historical evidence, ML
+prediction/training summaries, final decisions, signal persistence, outcome
+verification, and indicator-weight updates. The ADX audit includes initial
+Wilder smoothing sums, iterative smoothing, and zero-denominator branch counts. A bounded function-boundary
 decorator also records inputs/outputs for selected data, candle, indicator,
 historical, ML and decision functions. Nested decorated calls share the active
 signal trace ID where one is available. Large frames/arrays are represented by
@@ -167,10 +169,10 @@ No signal accuracy or profitability is claimed.
 
 ## New work in progress
 
-- Performance analytics now calculate verified WIN/LOSS/DRAW counts, rates, streaks, and breakdowns by asset/direction/timeframe/market condition when those fields are present. Monetary expectancy, profit factor and drawdown are intentionally marked unavailable unless net P&L is recorded for every outcome; no payout assumptions are fabricated.
+- Performance analytics now calculate verified WIN/LOSS/DRAW counts, rates, streaks, and breakdowns by asset/direction/timeframe/ATR volatility state/directional score band/ML status/historical evidence status when those fields are present. Monetary expectancy, profit factor and drawdown are intentionally marked unavailable unless net P&L is recorded for every outcome; no payout assumptions are fabricated.
 - GitHub source change monitoring polls the configured public/private repository ref, compares complete Git blob manifests, stores a baseline and reports added/modified/deleted paths. It is read-only and never deploys or edits code.
 - Private Telegram commands support acknowledgement, ignore, user-reported-fixed and reopen states. A user-reported fix is not called resolved until independently verified.
-- Purpose/dependency inventory, local-first/cloud-fallback diagnostics, walk-forward ML evaluation, expanded health checks and a separately runnable watchdog have since been added.
+- Purpose/dependency inventory, local-first/cloud-fallback diagnostics, walk-forward ML evaluation, expanded health checks and a separately runnable watchdog have since been added. The current inventory contains 80 functions and 209 uniquely resolved dependency edges; qualified nested/class names are retained.
 - Outcome traces now carry timeframe, ATR volatility state, indicator score, ML status and historical evidence status. Reports can segment by asset, direction, timeframe, volatility state, signal-score band, ML status and historical-evidence status.
 - The signal score is explicitly not treated as a calibrated probability. The current bot does not record a named strategy ID or actual per-trade net P&L/stake/payout, so strategy leaders and true monetary metrics remain unavailable rather than fabricated.
 - Still outstanding: complete every intermediate calculation trace; real runtime integration verification; full candle/strategy backtesting; shadow/paper trading; automated patch/test runner; approval-gated rollback executor; database retention/backup; robust change-to-issue verification; and production integration tests.
