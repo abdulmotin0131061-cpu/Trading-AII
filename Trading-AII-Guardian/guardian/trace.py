@@ -168,6 +168,12 @@ def trace_step(
 _ACTIVE_TRACE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "guardian_active_trace_id", default=None
 )
+_ACTIVE_SYMBOL: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "guardian_active_symbol", default=None
+)
+_ACTIVE_TIMEFRAME: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "guardian_active_timeframe", default=None
+)
 
 
 def _trace_summary(value: Any, key: str = "", depth: int = 0) -> Any:
@@ -226,6 +232,8 @@ def trace_function(component: str):
         @functools.wraps(func)
         def wrapped(*args, **kwargs):
             explicit_trace_id = kwargs.pop("_guardian_trace_id", None)
+            explicit_symbol = kwargs.pop("_guardian_symbol", None)
+            explicit_timeframe = kwargs.pop("_guardian_timeframe", None)
             try:
                 bound = signature.bind_partial(*args, **kwargs)
                 explicit_trace_id = explicit_trace_id or bound.arguments.get("trace_id")
@@ -239,12 +247,15 @@ def trace_function(component: str):
                 call_args, call_kwargs = bound.args, bound.kwargs
             else:
                 call_args, call_kwargs = args, kwargs
+            symbol = explicit_symbol or (bound.arguments.get("symbol") if bound else None) or _ACTIVE_SYMBOL.get()
+            timeframe = explicit_timeframe or (bound.arguments.get("timeframe") if bound else None) or _ACTIVE_TIMEFRAME.get()
             token = _ACTIVE_TRACE_ID.set(trace_id)
+            symbol_token = _ACTIVE_SYMBOL.set(symbol)
+            timeframe_token = _ACTIVE_TIMEFRAME.set(timeframe)
             try:
                 with trace_step(
                     component=component, operation=func.__qualname__,
-                    trace_id=trace_id, symbol=(bound.arguments.get("symbol") if bound else None),
-                    timeframe=(bound.arguments.get("timeframe") if bound else None),
+                    trace_id=trace_id, symbol=symbol, timeframe=timeframe,
                     inputs=inputs,
                 ) as ctx:
                     result = func(*call_args, **call_kwargs)
@@ -255,6 +266,8 @@ def trace_function(component: str):
                     }
                     return result
             finally:
+                _ACTIVE_TIMEFRAME.reset(timeframe_token)
+                _ACTIVE_SYMBOL.reset(symbol_token)
                 _ACTIVE_TRACE_ID.reset(token)
         return wrapped
     return decorate
