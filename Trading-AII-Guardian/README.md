@@ -9,8 +9,7 @@ Independent, human-controlled auditor for the Trading-AII signal bot.
 
 ## Current development status
 
-The work is on the `guardian-foundation` branch and draft PR #2. The default
-`main` branch has not been changed or merged.
+The Guardian implementation is developed on the `guardian-foundation` branch and draft PR #2 is not merged. The default `main` branch contains no Guardian implementation changes. A temporary accidental add/delete commit pair for `watchdog.py` was reverted on `main`; the file is absent there, but those two commits remain in its history.
 
 Implemented on the feature branch:
 
@@ -26,7 +25,7 @@ Implemented on the feature branch:
 - Acknowledged/ignored non-critical issues are suppressed; critical issues may be escalated again with an explanation.
 - Read-only GitHub tree/hash monitoring detects added, changed and deleted files, stores snapshots, and reports changes without modifying or deploying code; selected Python files also receive AST function-body hash comparison.
 - Purpose/dependency inventory parses source modules, function names, docstrings, call edges and runtime-observation windows (heuristic, not semantic proof).
-- Periodic health checks cover Guardian DB, market-data freshness/errors, optional transaction-level read-only source DB access, disk space and process peak RSS.
+- Periodic health checks cover Guardian DB, market-data freshness/errors, optional transaction-level read-only source DB access, disk, CPU load, available system memory, database/system clock skew and TCP reachability to market-data/Telegram APIs.
 - An independent watchdog process checks persistent worker heartbeats and sends outage/recovery alerts; it must run as a separate service to detect worker death.
 - Verified outcome performance analysis: WIN/LOSS/DRAW, win/loss rates, streaks, and asset/direction/timeframe/market-condition buckets when source events include those fields.
 - Conservative evidence-based checks for repeated errors, incomplete traces,
@@ -156,8 +155,7 @@ Trading-AII bot uses its own root-level `.env` based on
    its source DB data and add a full candle/strategy backtest separately.
 5. Add trace-coverage enforcement so a changed calculation cannot silently
    lose its audit event.
-6. Add system/API/data-quality health metrics, database retention/backup policy,
-   and alert-delivery integration tests.
+6. Add database retention/backup policy and live alert-delivery integration tests.
 7. Add isolated improvement proposals and backtest/shadow/paper validation.
 8. Only after human review, configure the hosting service and deploy the worker.
 
@@ -207,3 +205,13 @@ death, run a second process/container with `python -m guardian.watchdog`. Config
 `GUARDIAN_WATCHDOG_POLL_SECONDS` and `GUARDIAN_WATCHDOG_STALE_SECONDS`. The
 watchdog alerts once per outage and on recovery. It cannot alert on Guardian DB
 failure using the same DB, so an external uptime monitor is still recommended.
+
+
+## Expanded system health signals
+
+Health checks compare the host clock against PostgreSQL time, inspect CPU load,
+system memory availability, disk free space and process peak RSS, and perform
+short TCP reachability probes to the configured market-data provider and (when
+configured) Telegram API. These checks do not prove provider authentication,
+API correctness, or successful Telegram message delivery. Configure
+`GUARDIAN_MARKET_DATA_HOST` when using a provider host other than Twelve Data.
