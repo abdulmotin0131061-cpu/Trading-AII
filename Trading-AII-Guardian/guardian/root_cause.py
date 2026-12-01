@@ -21,9 +21,14 @@ def investigate_issue(finding: dict[str, Any], events: list[dict[str, Any]]) -> 
 
     if "error" in symptom or component.startswith("system_health"):
         by_trace: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        for event in relevant:
+        failing_trace_ids = {
+            str(event.get("trace_id")) for event in relevant
+            if event.get("trace_id")
+            and str(event.get("status", "")).lower() in {"error", "failed"}
+        }
+        for event in events:
             trace_id = event.get("trace_id")
-            if trace_id:
+            if trace_id and str(trace_id) in failing_trace_ids:
                 by_trace[str(trace_id)].append(event)
         failing_components = Counter()
         trace_examples = []
