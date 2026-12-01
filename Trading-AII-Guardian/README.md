@@ -2,37 +2,92 @@
 
 Independent, human-controlled auditor for the Trading-AII signal bot.
 
-> **Safety boundary:** Guardian is read-only against the live Trading-AII database and has no live trading or deployment credentials. It never edits or deploys the live bot. Improvements are developed in an isolated branch/environment and require explicit human approval before any deployment.
+> **Safety boundary:** Guardian observes the signal bot. It does not place trades,
+> change live strategy parameters, write to the Trading-AII trading database, or
+> deploy code. Any proposed improvement must be tested separately and approved
+> by a human before use.
 
-## Development status
+## Current development status
 
-**Phase 1 foundation:** event/trace contract, configuration, audit schema, local event recorder.
+The work is on the `guardian-foundation` branch and draft PR #2. The default
+`main` branch has not been changed or merged.
 
-**Phase 2 added:** PostgreSQL persistence in the Guardian-owned database, deduplicated issue tracking with acknowledgement/resolution states, and a basic self-health check. Trace events continue to be written to the local structured log if the Guardian database is unavailable.\n\n**Phase 3 integration added on the feature branch:** `main.py` now reads credentials from environment variables and emits correlated trace events for each indicator output, weighted-vote contributions/gates, historical evidence, ML output, final decision, signal persistence, and Twelve Data outcome comparison. The events explicitly mark indicator internals as partial: intermediate arrays/variables inside every indicator formula are not yet all captured. The Guardian bridge uses a dedicated audit database when `GUARDIAN_DATABASE_URL` is configured.\n\n**Phase 4 services added:** deduplicated Telegram issue alerts (six-hour cooldown), evidence-based diagnostics, Dhaka-time daily reports including verified outcomes, and a standalone Docker worker. The diagnostics are conservative rule-based checks, not an LLM root-cause engine. Deployment and external credentials remain user-configured; no service has been deployed.
+Implemented on the feature branch:
 
-This is still a development scaffold, not a production 24/7 service. It has not yet been connected to every live Trading-AII calculation, and no claim of complete calculation coverage is made.
+- Environment-based source-bot credentials; no new credentials are hard-coded.
+- A separate Guardian-owned PostgreSQL audit schema.
+- A low-dependency bridge that emits correlated trace events from the source bot.
+- Local structured logs plus a bounded background database-writer queue.
+- Redaction of common secret fields and API query credentials.
+- Issue fingerprinting, persistent issue status, and notification cooldowns.
+- Optional Telegram issue alerts and Asia/Dhaka daily reports.
+- Conservative evidence-based checks for repeated errors, incomplete traces,
+  and a low recent verified win rate (only after a minimum sample).
+- Optional OpenAI diagnosis, disabled by default.
+- Docker worker, deployment notes, unit tests, and GitHub Actions checks.
 
-## The one-by-one calculation audit requirement
+**Not deployed:** no Railway service, Guardian database, or Guardian Telegram bot
+has been provisioned. The draft PR is not merged.
 
-Guardian can inspect every calculation only if Trading-AII emits a structured trace at each relevant execution point. The intended trace chain is:
+## Calculation audit: honest coverage statement
 
-1. Market-data request: provider, symbol, interval, request time, response time, status, candle timestamps, raw-data hash and validation outcome. Do not store API secrets.
-2. Data preparation: input row count, selected candle timestamps, missing-value handling, sorting, resampling and normalized input values (or a privacy-safe payload reference).
-3. Every indicator: exact function/version, parameters, input values or immutable input reference, intermediate values, output value, rounding, and errors.
-4. Every vote/feature: indicator output, BUY/SELL/NEUTRAL mapping, weight, adjusted weight, contribution to each side and reason.
-5. Every filter: threshold, observed value, pass/fail, and reason.
-6. Decision aggregation: all component scores, formula/version, denominator, final score, confidence definition, conflicts, gates and final decision.
-7. Signal construction: symbol, side, signal timestamp, intended entry/expiry, price source, code version and trace ID.
-8. Outcome verification: source, entry/exit observations, expiry, payout assumptions, result status and any mismatch with the broker/platform.
+The source bot currently emits trace events for market-data batch responses,
+indicator outputs, weighted vote/decision evidence, historical evidence,
+ML prediction/training summaries, final decisions, signal persistence,
+outcome verification, and indicator-weight updates.
 
-A trace event must be emitted **inside or immediately around the function that performs the calculation**. A monitor watching only Telegram messages or database trade rows cannot reconstruct hidden intermediate calculations accurately.
+This is **not yet a complete one-by-one calculation audit**. In particular,
+the internal intermediate values inside the RSI/ADX/ATR/EMA/MACD/Bollinger/VWAP
+formulas, feature normalization, historical candidate filtering/ranking and
+distance calculations, logistic-regression logits/gradients/updates, and some
+early-return/filter paths are not all emitted as separate trace events.
+Where known, the source marks the evidence `INCOMPLETE`; it must not be
+interpreted as a fully audited calculation.
+
+Run the static coverage inventory from this folder:
+
+```bash
+python -m guardian.source_audit ../main.py
+python -m guardian.source_audit ../main.py --json
+```
+
+The inventory intentionally distinguishes `BOUNDARY_ONLY` from
+`NOT_INSTRUMENTED`. It never treats a caller's final output event as proof
+that the called function's internal formula was captured. It is a source
+inventory, not proof of runtime delivery.
+
+## Intended trace chain
+
+1. Market-data request and response, provider status, symbol, timeframe,
+   timestamps, row counts, and a data fingerprint.
+2. Candle ordering, closed-candle selection, validation and normalization.
+3. Every indicator's formula inputs, parameters, intermediate arrays/values,
+   output, rounding and error path.
+4. Every indicator vote, weight, adjusted contribution and reason.
+5. Every filter's threshold, observed value, pass/fail and reason.
+6. Historical candidate query, each candidate distance, ranking, selection,
+   recency/similarity weights and aggregate statistics.
+7. ML training data selection, feature matrix, logits, gradients, parameter
+   updates, validation metrics and prediction.
+8. Final aggregation formula, weights, denominator, confidence definition,
+   gates, conflicts and final decision.
+9. Signal construction, persistence and notification.
+10. Outcome source, entry/exit observations, expiry, comparison and mismatch.
+
+A trace event must be emitted inside or immediately around the function that
+performs the calculation. A Telegram message or saved trade row cannot recreate
+hidden intermediate calculations after the fact.
 
 ## Repository layout
 
-- `guardian/`: configuration, event contract, local trace recorder, source-bot bridge, audit storage and SQL schema.
-- `docs/`: integration contract and source-bot environment template.\n- `guardian/runner.py`: separate alert/report worker.\n- `DEPLOYMENT.md`: manual worker deployment steps.
+- `guardian/`: configuration, event contract, trace bridge, audit storage,
+  issue analysis, notifications, reporting and worker.
+- `guardian/source_audit.py`: static calculation coverage inventory.
+- `docs/`: trace contract and source-bot environment template.
+- `DEPLOYMENT.md`: generic worker deployment requirements.
+- `RAILWAY.md`: prepared Railway deployment plan; it does not deploy anything.
 
-## Run the Guardian worker locally
+## Local development
 
 From the repository root:
 
@@ -44,24 +99,44 @@ pip install -r requirements.txt
 cp .env.example .env
 python -m guardian.init_db
 python -m guardian.smoke_test
+python -m guardian.source_audit ../main.py
 python -m guardian.runner
 ```
 
-Configure a dedicated Guardian audit database before `init_db`. To configure the
-source Trading-AII bot, copy the variable names from
-`docs/TRADING_AII_ENV.example` into a separate root-level `.env`; never commit
-that file. The source bot runs from the repository root with `python main.py`.
+Configure a dedicated Guardian database before running `init_db`. The source
+Trading-AII bot uses its own root-level `.env` based on
+`docs/TRADING_AII_ENV.example`. Never commit either `.env` file.
 
-Do not point Guardian at a production database with write privileges. Use a separate audit database. The live bot connection, if later added, must be read-only.
+## Safety and release blockers
 
-## Next phases
+- Rotate every credential that was previously exposed in source code. This
+  includes data-provider keys, Telegram bot credentials and database passwords.
+  Rotation must be done by the account owner; this repository cannot do it.
+- Old secrets may remain in Git history even after source files are cleaned.
+  History rewriting requires a separate reviewed operation.
+- Do not merge the draft PR or deploy until credential rotation and environment
+  configuration are complete.
+- Set `GUARDIAN_DATABASE_URL` to a dedicated Guardian database, never the
+  Trading-AII production database.
+- Use a separate Telegram bot for Guardian alerts.
+- Optional LLM diagnosis is off by default. Enabling it sends a compact,
+  redacted issue summary to the configured API and may incur charges.
+- CI checks and unit tests do not prove live API correctness, runtime trace
+  completeness, database connectivity, Telegram delivery or profitability.
 
-1. Add safe, read-only connection to Trading-AII and instrument the actual bot code.
-2. Add system health, API/data quality and event completeness checks.
-3. Add performance analysis and statistically cautious issue detection.
-4. Add persistent issue lifecycle, deduplicated Telegram alerts and Dhaka midnight reports.
-5. Add local/cloud reasoning with evidence-bound outputs.
-6. Add isolated patch generation, tests, walk-forward backtests, shadow and paper trading.
-7. Add approval-gated deployment and rollback proposal workflow.
+## Remaining engineering work before production use
 
-No profitability or signal accuracy is claimed by this project.
+1. Instrument every indicator formula's intermediate arrays and scalar steps.
+2. Instrument candle validation, data preparation and all early-return gates.
+3. Instrument historical SQL candidates, similarity distances, ranking and
+   recency-weighted calculations without dumping unbounded history.
+4. Instrument ML feature construction, logits, loss, gradients, weight updates,
+   and add out-of-sample/walk-forward validation metrics.
+5. Add trace-coverage enforcement so a changed calculation cannot silently
+   lose its audit event.
+6. Add system/API/data-quality health metrics, database retention/backup policy,
+   and alert-delivery integration tests.
+7. Add isolated improvement proposals and backtest/shadow/paper validation.
+8. Only after human review, configure the hosting service and deploy the worker.
+
+No signal accuracy or profitability is claimed.
