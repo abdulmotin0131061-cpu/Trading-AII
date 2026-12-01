@@ -23,6 +23,33 @@ def build_daily_report(report_day: date | None = None) -> dict[str, Any]:
                WHERE occurred_at >= %s AND occurred_at <= %s""",
             (start, end),
         ).fetchone()
+        signals_created = conn.execute(
+            """SELECT COUNT(*) FROM guardian_trace_events
+               WHERE occurred_at >= %s AND occurred_at <= %s
+                 AND component='signal.output'
+                 AND payload->'decision'->>'signal_created'='true'""",
+            (start, end),
+        ).fetchone()[0]
+        latest_health = conn.execute(
+            """SELECT payload FROM guardian_trace_events
+               WHERE occurred_at >= %s AND occurred_at <= %s
+                 AND component='system.health'
+               ORDER BY occurred_at DESC LIMIT 1""",
+            (start, end),
+        ).fetchone()
+        code_changes = conn.execute(
+            """SELECT title, evidence FROM guardian_issues
+               WHERE last_seen_at >= %s AND last_seen_at <= %s
+                 AND evidence ? 'current_commit'
+               ORDER BY last_seen_at DESC LIMIT 20""",
+            (start, end),
+        ).fetchall()
+        resolved_issues = conn.execute(
+            """SELECT issue_id, title, severity FROM guardian_issues
+               WHERE resolved_at >= %s AND resolved_at <= %s
+               ORDER BY resolved_at DESC LIMIT 50""",
+            (start, end),
+        ).fetchall()
         issues = conn.execute(
             """SELECT severity, status, COUNT(*) FROM guardian_issues
                WHERE last_seen_at >= %s AND last_seen_at <= %s
@@ -51,6 +78,21 @@ def build_daily_report(report_day: date | None = None) -> dict[str, Any]:
             "date": day.isoformat(), "timezone": "Asia/Dhaka",
             "trace_events": totals[0], "error_events": totals[1],
             "signal_or_trace_groups": totals[2], "components_seen": totals[3],
+            "signals_created": signals_created,
+            "verified_trades": performance["verified_outcomes"],
+            "unverified_signals": max(0, signals_created - performance["verified_outcomes"]),
+            "latest_system_health": (latest_health[0].get("outputs", {}).get("checks")
+                                     if latest_health else None),
+            "code_changes": [{"title": row[0], "evidence": row[1]} for row in code_changes],
+            "resolved_issues": [{"issue_id": row[0], "title": row[1], "severity": row[2]}
+                                for row in resolved_issues],
+            "improvement_suggestions": [],
+            "tomorrow_monitoring_plan": [
+                "Continue collecting complete signal and calculation traces",
+                "Watch market-data freshness and repeated API errors",
+                "Reassess asset/regime performance when minimum sample sizes are met",
+                "Do not change live strategy without separate approval",
+            ],
             "verified_outcomes": outcome_counts,
             "verified_win_rate_percent": win_rate,
             "trading_performance": performance,
