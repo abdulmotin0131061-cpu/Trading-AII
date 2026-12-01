@@ -80,6 +80,9 @@ def send_daily_report(report: dict[str, Any]) -> bool:
         f"Monetary metrics: {perf.get('monetary_metrics_status', 'Unavailable')}\n"
         f"True expectancy: {perf.get('expectancy_status', 'Unavailable')}\n"
         f"Assets: {list(perf.get('by_asset', {}).keys())[:10]}\n"
+        f"Best/Worst asset: {perf.get('asset_leaders', {}).get('best')}/"
+        f"{perf.get('asset_leaders', {}).get('worst')} "
+        f"({perf.get('asset_leaders', {}).get('status')})\n"
         f"Issues: {report['issue_counts']}\n"
         f"Top errors: {report['top_errors']}"
     )
