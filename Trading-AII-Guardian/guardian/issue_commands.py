@@ -1,6 +1,7 @@
 """Human-in-the-loop issue controls over the private Guardian Telegram chat."""
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -8,6 +9,7 @@ from .audit_store import (
     get_issue, get_runtime_state, recent_issues, update_issue_status, set_runtime_state,
     recent_improvement_proposals, get_improvement_proposal,
     update_improvement_proposal_status, recent_purpose_inventories,
+    get_trace_event_page,
 )
 from .notifications import configured_chat_id, poll_telegram_updates, send_telegram
 from .health import check_health
@@ -15,6 +17,7 @@ from .backtest import run_source_walk_forward
 
 ISSUE_ID = re.compile(r"^guardian-[0-9a-f]{24}$")
 PROPOSAL_ID = re.compile(r"^guardian-proposal-[0-9a-f]{12}$")
+TRACE_ID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 
 def _reply_for_command(text: str) -> str | None:
@@ -35,8 +38,44 @@ def _reply_for_command(text: str) -> str | None:
             "/mode observer|investigator|improvement — change Guardian operating mode\n"
             "/health — Guardian database, trace-writer and system health summary\n"
             "/purpose [function_name] — source function purpose and runtime-observation map\n"
-            "/validate SYMBOL BUY|SELL TIMEFRAME — read-only ML walk-forward evaluation"
+            "/validate SYMBOL BUY|SELL TIMEFRAME — read-only ML walk-forward evaluation\n"
+            "/trace TRACE_ID [page] — inspect calculation events for a signal"
         )
+    if command == "/trace":
+        if len(parts) < 2 or not TRACE_ID.fullmatch(parts[1]):
+            return "ব্যবহার: /trace <UUID> [page] — signal message-এর Guardian Trace ID দিন।"
+        try:
+            page = int(parts[2]) if len(parts) > 2 else 1
+            total, events = get_trace_event_page(parts[1], page=page, page_size=2)
+        except (ValueError, TypeError):
+            return "Trace ID অথবা page number সঠিক নয়।"
+        except Exception as exc:
+            return f"Trace পড়া যায়নি ({type(exc).__name__}). Guardian database health পরীক্ষা করুন।"
+        if total == 0:
+            return "এই Trace ID-তে কোনো calculation event পাওয়া যায়নি।"
+        pages = (total + 1) // 2
+        if not events:
+            return f"এই Trace-এর page {page} নেই। মোট page: {pages}."
+        lines = [f"Trace {parts[1]} | Events: {total} | Page {page}/{pages}"]
+        for index, event in enumerate(events, start=(page - 1) * 2 + 1):
+            occurred = event.get("occurred_at")
+            if hasattr(occurred, "isoformat"):
+                occurred = occurred.isoformat()
+            lines.append(
+                f"\\n#{index} {occurred} | {event.get('component')}/{event.get('operation')} "
+                f"[{event.get('status')}] | {event.get('duration_ms')} ms"
+            )
+            payload = event.get("payload") or {}
+            for key in ("inputs", "parameters", "intermediates", "outputs", "decision", "data_quality"):
+                if key in payload:
+                    value = json.dumps(payload[key], ensure_ascii=False, default=str, separators=(",", ":"))
+                    if len(value) > 220:
+                        value = value[:217] + "..."
+                    lines.append(f"{key}: {value}")
+        if page < pages:
+            lines.append(f"Next page: /trace {parts[1]} {page + 1}")
+        lines.append("Trace values are bounded/redacted summaries; check completeness markers before treating them as full calculation capture.")
+        return "\\n".join(lines)
     if command == "/validate":
         args = text.strip().split()
         if len(args) != 4:
