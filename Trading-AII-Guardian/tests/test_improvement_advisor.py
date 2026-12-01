@@ -29,6 +29,15 @@ class ImprovementAdvisorTests(unittest.TestCase):
         self.assertTrue(proposal["safety"]["testing_approval_is_not_live_release_approval"])
         self.assertFalse(proposal["safety"]["live_code_modified"])
 
+    def test_trace_coverage_component_generates_coverage_proposal(self):
+        proposal = build_improvement_proposal(
+            {"component": "trace_coverage", "symptom": "coverage_gap",
+             "severity": "warning", "evidence": {"untraced_functions": ["calc_x"]}},
+            "guardian-" + "a" * 24,
+        )
+        self.assertIsNotNone(proposal)
+        self.assertIn("trace", proposal["title"].lower())
+
     def test_approve_test_command_is_not_live_release_approval(self):
         proposal = {"proposal_id": PROPOSAL, "status": "draft"}
         with patch.object(issue_commands, "get_improvement_proposal", return_value=proposal), \
