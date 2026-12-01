@@ -128,12 +128,12 @@ def send_daily_report(report: dict[str, Any]) -> bool:
         f"({perf.get('asset_leaders', {}).get('status')})\n"
         f"Best/Worst market condition: {perf.get('market_condition_leaders', {}).get('best')}/"
         f"{perf.get('market_condition_leaders', {}).get('worst')}\n"
-        f"Issues: {report['issue_counts']} | Resolved: {len(report.get('resolved_issues', []))}\n"
+        f"Issues: {report['issue_counts'][:8]} | Resolved: {len(report.get('resolved_issues', []))}\n"
         f"Code changes: {len(report.get('code_changes', []))} | "
         f"System health: {health.get('status') if health else 'No health snapshot'}\n"
         f"Improvement suggestions: {report.get('improvement_suggestions', [])}\n"
         f"Tomorrow: {'; '.join(report.get('tomorrow_monitoring_plan', []))}\n"
-        f"Top errors: {report['top_errors']}"
+        f"Top errors: {report['top_errors'][:5]}"
     )
     delivered = send_telegram(text)
     if delivered:
