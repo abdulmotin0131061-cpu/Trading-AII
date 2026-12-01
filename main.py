@@ -1902,17 +1902,24 @@ def indicator_rsi(df):
 
 
     if 50 < rsi < 70 and rsi > prev:
-
+        _guardian_formula_trace("indicator.rsi", "bullish_momentum_rule",
+            inputs={"rsi": rsi, "previous_rsi": prev},
+            decision={"signal": "BUY", "accepted": True, "rule": "50 < rsi < 70 and rsi > previous"})
         return _opinion("BUY", 0.60, f"RSI bullish momentum ({rsi:.1f})"), rsi
 
 
 
     if 30 < rsi < 50 and rsi < prev:
-
+        _guardian_formula_trace("indicator.rsi", "bearish_momentum_rule",
+            inputs={"rsi": rsi, "previous_rsi": prev},
+            decision={"signal": "SELL", "accepted": True, "rule": "30 < rsi < 50 and rsi < previous"})
         return _opinion("SELL", 0.60, f"RSI bearish momentum ({rsi:.1f})"), rsi
 
 
 
+    _guardian_formula_trace("indicator.rsi", "no_rsi_rule_matched",
+        inputs={"rsi": rsi, "previous_rsi": prev},
+        decision={"signal": "HOLD", "accepted": False, "reason": "no_directional_rule_matched"})
     return _opinion("HOLD", 0.0, f"RSI not decisive ({rsi:.1f})"), rsi
 
 
@@ -2084,13 +2091,18 @@ def indicator_adx(df):
 
 
     if not all(np.isfinite(x) for x in [adx, plus_di, minus_di]):
-
+        _guardian_formula_trace("indicator.adx", "adx_availability_gate",
+            inputs={"adx": adx, "plus_di": plus_di, "minus_di": minus_di},
+            decision={"signal": "HOLD", "accepted": False, "reason": "non_finite_adx_components"})
         return _opinion("HOLD", 0.0, "ADX unavailable"), np.nan, np.nan, np.nan
 
 
 
     if adx < 20:
-
+        _guardian_formula_trace("indicator.adx", "weak_trend_gate",
+            inputs={"adx": adx, "plus_di": plus_di, "minus_di": minus_di},
+            parameters={"minimum_trend_strength": 20},
+            decision={"signal": "HOLD", "accepted": False, "reason": "adx_below_minimum"})
         return _opinion("HOLD", 0.0, f"Weak trend (ADX {adx:.1f})"), adx, plus_di, minus_di
 
 
@@ -2152,8 +2164,11 @@ def indicator_ema(df):
 
 
     if diff > 0:
-
         strength = 1.0 if prev <= 0 else 0.65
+        _guardian_formula_trace("indicator.ema", "bullish_spread_decision",
+            inputs={"current_spread": diff, "previous_spread": prev},
+            intermediates={"strength": strength},
+            decision={"signal": "BUY", "fresh_cross": prev <= 0})
 
         reason = "EMA5 above EMA13" + (" with fresh bullish crossover" if prev <= 0 else "")
 
@@ -2162,8 +2177,11 @@ def indicator_ema(df):
 
 
     if diff < 0:
-
         strength = 1.0 if prev >= 0 else 0.65
+        _guardian_formula_trace("indicator.ema", "bearish_spread_decision",
+            inputs={"current_spread": diff, "previous_spread": prev},
+            intermediates={"strength": strength},
+            decision={"signal": "SELL", "fresh_cross": prev >= 0})
 
         reason = "EMA5 below EMA13" + (" with fresh bearish crossover" if prev >= 0 else "")
 
@@ -2171,6 +2189,9 @@ def indicator_ema(df):
 
 
 
+    _guardian_formula_trace("indicator.ema", "neutral_spread_decision",
+        inputs={"current_spread": diff, "previous_spread": prev},
+        decision={"signal": "HOLD", "reason": "ema_spreads_equal"})
     return _opinion("HOLD", 0.0, "EMA5 and EMA13 are equal")
 
 
@@ -2212,8 +2233,11 @@ def indicator_macd(df):
                  "bullish_cross": current > 0 and previous <= 0,
                  "bearish_cross": current < 0 and previous >= 0})
     if current > 0:
-
         strength = 1.0 if previous <= 0 else (0.72 if current > previous else 0.62)
+        _guardian_formula_trace("indicator.macd", "bullish_histogram_decision",
+            inputs={"current_histogram": current, "previous_histogram": previous},
+            intermediates={"strength": strength},
+            decision={"signal": "BUY", "fresh_cross": previous <= 0})
 
         reason = "MACD histogram bullish" + (" with bullish cross" if previous <= 0 else "")
 
@@ -2222,8 +2246,11 @@ def indicator_macd(df):
 
 
     if current < 0:
-
         strength = 1.0 if previous >= 0 else (0.72 if current < previous else 0.62)
+        _guardian_formula_trace("indicator.macd", "bearish_histogram_decision",
+            inputs={"current_histogram": current, "previous_histogram": previous},
+            intermediates={"strength": strength},
+            decision={"signal": "SELL", "fresh_cross": previous >= 0})
 
         reason = "MACD histogram bearish" + (" with bearish cross" if previous >= 0 else "")
 
@@ -2231,6 +2258,9 @@ def indicator_macd(df):
 
 
 
+    _guardian_formula_trace("indicator.macd", "neutral_histogram_decision",
+        inputs={"current_histogram": current, "previous_histogram": previous},
+        decision={"signal": "HOLD", "reason": "histogram_equal_zero"})
     return _opinion("HOLD", 0.0, "MACD histogram neutral")
 
 
