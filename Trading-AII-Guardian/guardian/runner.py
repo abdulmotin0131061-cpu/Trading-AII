@@ -79,10 +79,10 @@ def run_once():
             diagnosis = format_diagnosis(finding)
             if severity in {"warning", "critical"}:
                 investigation = investigate_issue(finding, events)
-                diagnosis += "\\n\\nEvidence-linked investigation (hypotheses, not confirmed causes):"
+                diagnosis += "\n\nEvidence-linked investigation (hypotheses, not confirmed causes):"
                 for hypothesis in investigation["hypotheses"][:2]:
                     diagnosis += (
-                        "\\n- " + str(hypothesis.get("candidate"))
+                        "\n- " + str(hypothesis.get("candidate"))
                         + " | confidence: " + str(hypothesis.get("confidence"))
                         + " | next: " + str(hypothesis.get("next_verification"))
                     )
