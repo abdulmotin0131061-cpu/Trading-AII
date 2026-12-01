@@ -44,7 +44,7 @@ _GUARDIAN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Tradin
 if _GUARDIAN_DIR not in sys.path:
     sys.path.insert(0, _GUARDIAN_DIR)
 try:
-    from guardian.bridge import new_signal_trace_id, record_stage, data_fingerprint, trace_function, get_active_trace_id
+    from guardian.bridge import new_signal_trace_id, record_stage, data_fingerprint, trace_function, get_active_trace_id, get_active_symbol, get_active_timeframe
     GUARDIAN_OBSERVER_AVAILABLE = True
 except Exception as _guardian_import_error:
     GUARDIAN_OBSERVER_AVAILABLE = False
@@ -52,6 +52,10 @@ except Exception as _guardian_import_error:
     def trace_function(_component):
         return lambda _function: _function
     def get_active_trace_id():
+        return None
+    def get_active_symbol():
+        return None
+    def get_active_timeframe():
         return None
 
 
@@ -592,6 +596,7 @@ def _guardian_formula_trace(component, operation, *, inputs=None, parameters=Non
     try:
         record_stage(
             trace_id=trace_id, component=component, operation=operation,
+            symbol=get_active_symbol(), timeframe=get_active_timeframe() or TIMEFRAME,
             inputs=_guardian_compact(inputs or {}),
             parameters=_guardian_compact(parameters or {}),
             intermediates=_guardian_compact(intermediates or {}),
