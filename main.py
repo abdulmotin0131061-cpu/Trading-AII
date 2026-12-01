@@ -2073,7 +2073,9 @@ def indicator_volume(df):
         outputs={"volume_ratio": ratio},
         decision={"expansion_threshold_passed": ratio >= 1.5})
     if ratio < 1.5:
-
+        _guardian_formula_trace("indicator.volume", "no_volume_expansion_decision",
+            inputs={"volume_ratio": ratio}, parameters={"minimum_expansion_ratio": 1.5},
+            decision={"signal": "HOLD", "accepted": False})
         return _opinion("HOLD", 0.0, f"No significant volume expansion ({ratio:.2f}x)"), ratio
 
 
@@ -2085,17 +2087,26 @@ def indicator_volume(df):
 
 
     if c > o:
-
+        _guardian_formula_trace("indicator.volume", "bullish_volume_expansion_decision",
+            inputs={"open": o, "close": c, "volume_ratio": ratio},
+            intermediates={"strength": strength},
+            decision={"signal": "BUY", "accepted": True})
         return _opinion("BUY", strength, f"Volume expansion with bullish candle ({ratio:.2f}x)"), ratio
 
 
 
     if c < o:
-
+        _guardian_formula_trace("indicator.volume", "bearish_volume_expansion_decision",
+            inputs={"open": o, "close": c, "volume_ratio": ratio},
+            intermediates={"strength": strength},
+            decision={"signal": "SELL", "accepted": True})
         return _opinion("SELL", strength, f"Volume expansion with bearish candle ({ratio:.2f}x)"), ratio
 
 
 
+    _guardian_formula_trace("indicator.volume", "neutral_candle_volume_decision",
+        inputs={"open": o, "close": c, "volume_ratio": ratio},
+        decision={"signal": "HOLD", "accepted": False})
     return _opinion("HOLD", 0.0, "Volume expansion without directional candle"), ratio
 
 
@@ -2143,17 +2154,28 @@ def indicator_adx(df):
                   "bullish_condition": adx >= 25 and plus_di > minus_di,
                   "bearish_condition": adx >= 25 and minus_di > plus_di})
     if adx >= 25 and plus_di > minus_di:
-
-        return _opinion("BUY", min(1.0, 0.60 + gap), f"+DI above -DI; ADX {adx:.1f}"), adx, plus_di, minus_di
+        strength = min(1.0, 0.60 + gap)
+        _guardian_formula_trace("indicator.adx", "positive_directional_index_decision",
+            inputs={"adx": adx, "plus_di": plus_di, "minus_di": minus_di},
+            intermediates={"directional_gap": gap, "strength": strength},
+            decision={"signal": "BUY", "accepted": True})
+        return _opinion("BUY", strength, f"+DI above -DI; ADX {adx:.1f}"), adx, plus_di, minus_di
 
 
 
     if adx >= 25 and minus_di > plus_di:
+        strength = min(1.0, 0.60 + gap)
+        _guardian_formula_trace("indicator.adx", "negative_directional_index_decision",
+            inputs={"adx": adx, "plus_di": plus_di, "minus_di": minus_di},
+            intermediates={"directional_gap": gap, "strength": strength},
+            decision={"signal": "SELL", "accepted": True})
+        return _opinion("SELL", strength, f"-DI above +DI; ADX {adx:.1f}"), adx, plus_di, minus_di
 
-        return _opinion("SELL", min(1.0, 0.60 + gap), f"-DI above +DI; ADX {adx:.1f}"), adx, plus_di, minus_di
 
 
-
+    _guardian_formula_trace("indicator.adx", "directional_index_not_decisive",
+        inputs={"adx": adx, "plus_di": plus_di, "minus_di": minus_di, "directional_gap": gap},
+        decision={"signal": "HOLD", "accepted": False})
     return _opinion("HOLD", 0.0, f"ADX direction not decisive ({adx:.1f})"), adx, plus_di, minus_di
 
 
