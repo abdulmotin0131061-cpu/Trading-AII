@@ -1191,6 +1191,9 @@ def send_telegram_msg(message):
 def _request_json(url, timeout, retries=API_RETRIES):
 
     last_error = None
+    retry_reasons = []
+    final_http_status = None
+    provider_error_code = None
 
 
 
@@ -1204,9 +1207,11 @@ def _request_json(url, timeout, retries=API_RETRIES):
 
 
 
+            final_http_status = response.status_code
             if response.status_code == 429:
 
                 if attempt < retries:
+                    retry_reasons.append({"attempt": attempt + 1, "reason": "http_429"})
 
                     retry_after = response.headers.get("Retry-After")
 
@@ -1227,7 +1232,7 @@ def _request_json(url, timeout, retries=API_RETRIES):
 
 
             if response.status_code in {500, 502, 503, 504} and attempt < retries:
-
+                retry_reasons.append({"attempt": attempt + 1, "reason": f"http_{response.status_code}"})
                 time.sleep(min(10.0, 1.5 ** attempt + random.random()))
 
                 continue
@@ -1243,6 +1248,7 @@ def _request_json(url, timeout, retries=API_RETRIES):
             if isinstance(data, dict) and data.get("status") == "error":
 
                 code = data.get("code")
+                provider_error_code = code
 
                 message = data.get("message", data)
 
@@ -1273,6 +1279,7 @@ def _request_json(url, timeout, retries=API_RETRIES):
         except (requests.Timeout, requests.ConnectionError) as exc:
 
             last_error = exc
+            retry_reasons.append({"attempt": attempt + 1, "reason": type(exc).__name__})
 
             if attempt < retries:
 
@@ -1285,6 +1292,9 @@ def _request_json(url, timeout, retries=API_RETRIES):
             last_error = exc
 
             status = getattr(response, "status_code", None)
+            final_http_status = status
+            retry_reasons.append({"attempt": attempt + 1, "reason": type(exc).__name__,
+                                  "http_status": status})
 
 
 
@@ -1306,6 +1316,17 @@ def _request_json(url, timeout, retries=API_RETRIES):
 
 
 
+    _guardian_formula_trace(
+        "market_data.http", "provider_http_request_failed",
+        inputs={"timeout_seconds": timeout, "maximum_retries": retries},
+        intermediates={"attempt_count": len(retry_reasons) + 1,
+                       "retry_reasons": retry_reasons},
+        outputs={"http_status": final_http_status,
+                 "provider_error_code": provider_error_code,
+                 "error_type": type(last_error).__name__ if last_error else "UnknownError"},
+        decision={"request_succeeded": False},
+        status="error",
+    )
     print(f"Market API Error: {type(last_error).__name__ if last_error else 'UnknownError'}")
 
     return None
