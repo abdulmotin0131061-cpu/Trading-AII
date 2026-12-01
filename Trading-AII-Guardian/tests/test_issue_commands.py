@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from guardian import issue_commands
+from guardian.issue_tracker import has_new_evidence_since_user_action
 
 
 ISSUE = "guardian-" + "a" * 24
@@ -22,6 +23,20 @@ class IssueCommandTests(unittest.TestCase):
             reply = issue_commands._reply_for_command(f"/fixed {ISSUE} patched")
         status.assert_called_once_with(ISSUE, "user_reported_fixed", "patched")
         self.assertIn("এখনো স্বাধীনভাবে Test", reply)
+
+    def test_newer_evidence_after_acknowledgement_can_be_escalated(self):
+        issue = {
+            "evidence": {"latest_event_at": "2026-12-01T05:00:00+00:00"},
+            "user_decisions": [{"at": "2026-12-01T04:00:00+00:00", "status": "acknowledged"}],
+        }
+        self.assertTrue(has_new_evidence_since_user_action(issue))
+
+    def test_old_evidence_after_acknowledgement_stays_quiet(self):
+        issue = {
+            "evidence": {"latest_event_at": "2026-12-01T03:00:00+00:00"},
+            "user_decisions": [{"at": "2026-12-01T04:00:00+00:00", "status": "ignored"}],
+        }
+        self.assertFalse(has_new_evidence_since_user_action(issue))
 
     def test_invalid_issue_id_is_rejected(self):
         reply = issue_commands._reply_for_command("/ack guardian-not-an-id")
