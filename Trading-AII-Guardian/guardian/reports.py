@@ -175,6 +175,7 @@ def send_daily_report(report: dict[str, Any]) -> bool:
         f"Trace writer: {trace_writer.get('status', 'unknown')} "
         f"(queue {trace_writer.get('queue_size', 0)}/{trace_writer.get('queue_capacity', 0)}, "
         f"dropped {trace_writer.get('dropped_events', 0)})\n"
+        f"Purpose inventory: {[(x['source_path'], x['function_count'], x['runtime_observed_count'], x['not_seen_in_window_count']) for x in report.get('purpose_inventories', [])]}\n"
         f"Improvement suggestions: {report.get('improvement_suggestions', [])}\n"
         f"Tomorrow: {'; '.join(report.get('tomorrow_monitoring_plan', []))}\n"
         f"Top errors: {report['top_errors'][:5]}"
