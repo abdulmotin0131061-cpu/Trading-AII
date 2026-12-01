@@ -63,8 +63,10 @@ def fetch_repository_manifest(repository: str, git_ref: str) -> tuple[str, dict[
     return commit_sha, manifest
 
 
-def fetch_function_hashes(repository: str, commit_sha: str, path: str) -> dict[str, str]:
-    """Fetch one Python file at an immutable commit and hash each function body."""
+def fetch_source_file(repository: str, commit_sha: str, path: str) -> str:
+    """Fetch bounded source text from an immutable GitHub commit."""
+    if not path or path.startswith("/") or ".." in path.split("/"):
+        raise ValueError("Source path must be a repository-relative path")
     safe_repo = quote(repository, safe="/")
     safe_path = quote(path, safe="/")
     response = requests.get(
@@ -74,7 +76,13 @@ def fetch_function_hashes(repository: str, commit_sha: str, path: str) -> dict[s
     response.raise_for_status()
     source = response.text
     if len(source.encode("utf-8")) > 2_000_000:
-        raise RuntimeError(f"Python source too large for function audit: {path}")
+        raise RuntimeError(f"Python source too large for purpose/function audit: {path}")
+    return source
+
+
+def fetch_function_hashes(repository: str, commit_sha: str, path: str) -> dict[str, str]:
+    """Fetch one Python file at an immutable commit and hash each function body."""
+    source = fetch_source_file(repository, commit_sha, path)
     tree = ast.parse(source, filename=path)
     hashes: dict[str, str] = {}
 
