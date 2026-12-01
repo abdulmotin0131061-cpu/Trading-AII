@@ -2298,6 +2298,7 @@ def indicator_atr_context(df):
 
 
 
+@trace_function("features.normalize")
 def _normalise_feature(name, value):
 
     x = _safe_float(value, 0.0)
@@ -2675,6 +2676,7 @@ def _rank_by_similarity(features, candidates):
 
 
 
+@trace_function("historical.top_selection")
 def _select_top_relevant(ranked):
 
     """Stage 4 - Top Relevant Trades. A processing cap, not a retention
@@ -2818,6 +2820,7 @@ def _recency_weighted_statistics(selected, now):
 
 
 
+@trace_function("historical.evidence_classification")
 def _classify_evidence_status(effective_sample_size):
 
     if effective_sample_size <= 0:
