@@ -573,7 +573,7 @@ def _guardian_compact(value):
             flat = value.reshape(-1)
             return {
                 "type": "ndarray", "shape": list(value.shape), "dtype": str(value.dtype),
-                "count": int(value.size),
+                "count": int(value.size), "fingerprint": data_fingerprint(value),
                 "head": _json_safe(flat[:5].tolist()), "tail": _json_safe(flat[-5:].tolist()),
                 "min": _safe_float(np.nanmin(value), None) if value.size else None,
                 "max": _safe_float(np.nanmax(value), None) if value.size else None,
