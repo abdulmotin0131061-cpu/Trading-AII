@@ -1,4 +1,6 @@
+import ast
 import unittest
+from pathlib import Path
 
 from guardian.source_audit import audit_source, validate_trace_coverage
 
@@ -71,6 +73,25 @@ def indicator_new(values):
 """)
         self.assertEqual(validate_trace_coverage(report, fail_on_uninstrumented=True), [])
         self.assertEqual(report["counts"]["full_intermediate_capture"], 0)
+
+    def test_live_adx_trace_records_smoothing_and_zero_denominator_branches(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        node = next(
+            item for item in ast.walk(tree)
+            if isinstance(item, ast.FunctionDef) and item.name == "_wilder_adx_components"
+        )
+        function_source = ast.get_source_segment(source, node)
+        for required in (
+            "initial_wilder_smoothing_sums",
+            "zero_atr_skips",
+            "zero_directional_total",
+            "adx_initial_mean",
+            "adx_smoothing_updates",
+            "valid_dx_count",
+        ):
+            self.assertIn(required, function_source)
 
     def test_market_data_request_helpers_have_explicit_formula_evidence(self):
         source = """
