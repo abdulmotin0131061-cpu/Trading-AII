@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -20,7 +21,7 @@ class HealthTests(unittest.TestCase):
     def test_market_data_staleness_is_detected(self):
         now = datetime.now(timezone.utc)
         conn = FakeConnection((now - timedelta(minutes=20), 0, 4))
-        with patch.object(health.settings, "market_data_stale_seconds", 300):
+        with patch.object(health, "settings", SimpleNamespace(market_data_stale_seconds=300)):
             result = health._market_data_health(conn, now)
         self.assertEqual(result["status"], "stale")
         self.assertEqual(result["events_last_hour"], 4)
