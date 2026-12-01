@@ -32,8 +32,60 @@ def _reply_for_command(text: str) -> str | None:
             "/reject-proposal guardian-proposal-<12hex> — reject the proposal\n"
             "/mode — show current mode\n"
             "/mode observer|investigator|improvement — change Guardian operating mode\n"
-            "/health — Guardian database, trace-writer and system health summary"
+            "/health — Guardian database, trace-writer and system health summary\n"
+            "/purpose [function_name] — source function purpose and runtime-observation map"
         )
+    if command == "/purpose":
+        inventories = recent_purpose_inventories(10)
+        if not inventories:
+            return "Guardian-এর purpose inventory এখনো তৈরি হয়নি। GitHub source monitoring configure আছে কি না দেখুন।"
+        query = parts[1].strip() if len(parts) > 1 else ""
+        if query:
+            matches = []
+            for stored in inventories:
+                inventory = stored.get("inventory") or {}
+                for item in inventory.get("functions", []):
+                    if query.lower() in {
+                        str(item.get("qualified_name", "")).lower(),
+                        str(item.get("function", "")).lower(),
+                    }:
+                        matches.append((stored, item))
+            if not matches:
+                return f"এই function Guardian purpose map-এ পাওয়া যায়নি: {query}"
+            if len(matches) > 1:
+                names = sorted({item.get("qualified_name", item.get("function")) for _, item in matches})
+                return "একাধিক match পাওয়া গেছে। সঠিক qualified name ব্যবহার করুন:\\n" + "\\n".join(names[:15])
+            stored, item = matches[0]
+            return (
+                f"Function: {item.get('qualified_name')}\\n"
+                f"Purpose: {item.get('purpose_summary')}\\n"
+                f"Category: {item.get('purpose_category')} "
+                f"({item.get('purpose_confidence')})\\n"
+                f"Runtime: {item.get('runtime_observation')} | "
+                f"Events: {item.get('runtime_event_count_in_supplied_window', 0)}\\n"
+                f"Static callers: {item.get('static_callers', 0)}\\n"
+                f"Calls: {', '.join(item.get('calls', [])[:12])}\\n"
+                f"Source: {stored.get('source_path')} @ {str(stored.get('commit_sha', ''))[:12]}"
+            )
+        stored = inventories[0]
+        inventory = stored.get("inventory") or {}
+        functions = inventory.get("functions", [])
+        observed = sum(item.get("runtime_observation") == "OBSERVED" for item in functions)
+        unseen = sum(item.get("runtime_observation") == "NOT_SEEN_IN_WINDOW" for item in functions)
+        ambiguous = sum(item.get("runtime_observation") == "AMBIGUOUS_RUNTIME_MATCH" for item in functions)
+        lines = [
+            f"Purpose map: {stored.get('source_path')} @ {str(stored.get('commit_sha', ''))[:12]}",
+            f"Functions: {inventory.get('function_count', len(functions))} | "
+            f"Dependencies: {inventory.get('dependency_edge_count', 0)}",
+            f"Runtime observed: {observed} | Not seen in window: {unseen} | Ambiguous: {ambiguous}",
+            "Purpose labels are heuristic, not proof. /purpose function_name for details.",
+        ]
+        for item in functions[:12]:
+            lines.append(
+                f"- {item.get('qualified_name')}: {item.get('purpose_category')} | "
+                f"{item.get('runtime_observation')}"
+            )
+        return "\\n".join(lines)
     if command == "/health":
         report = check_health()
         checks = report.get("checks") or {}
