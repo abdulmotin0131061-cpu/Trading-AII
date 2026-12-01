@@ -4439,6 +4439,27 @@ def calculate_indicators(values, symbol="EUR/USD", trace_id=None):
 
 
 
+    latest_trend_state = float(trend_meta.get("trend_state", 0.0))
+    if not np.isfinite(adx_value):
+        market_regime = "UNKNOWN"
+    elif adx_value >= 25:
+        market_regime = (
+            "TRENDING_BULLISH" if latest_trend_state > 0 else
+            "TRENDING_BEARISH" if latest_trend_state < 0 else
+            "TRENDING_UNALIGNED"
+        )
+    elif adx_value < 20:
+        market_regime = "RANGING_OR_WEAK_TREND"
+    else:
+        market_regime = "TRANSITIONAL"
+    _guardian_formula_trace(
+        "market_regime.classification", "adx_trend_regime_rule",
+        inputs={"adx": adx_value, "trend_state": latest_trend_state},
+        parameters={"weak_trend_below": 20, "strong_trend_at_or_above": 25},
+        decision={"market_regime": market_regime,
+                  "classification_basis": "ADX strength plus SMA trend direction"},
+    )
+
     result = {
 
         "curr_p": float(df["close"].iloc[-1]),
@@ -4466,6 +4487,8 @@ def calculate_indicators(values, symbol="EUR/USD", trace_id=None):
         "weights": weights,
 
         "atr_context": atr_context,
+
+        "market_regime": market_regime,
 
         "rsi": float(rsi_value) if np.isfinite(rsi_value) else np.nan,
 
@@ -5411,9 +5434,11 @@ def check_result():
                         "ml_status": _decision_meta.get("ml_status"),
                         "historical_evidence_status": _decision_meta.get("historical_evidence_status"),
                         "market_condition": _decision_meta.get("market_condition"),
+                        "market_regime": _decision_meta.get("market_regime"),
                         "volatility_state": _decision_meta.get("volatility_state"),
                         "price_source": "Twelve Data candle open"},
                 outputs={"result": result, "market_condition": _decision_meta.get("market_condition"),
+                         "market_regime": _decision_meta.get("market_regime"),
                          "volatility_state": _decision_meta.get("volatility_state")},
                 decision={"comparison": "BUY: exit>entry; SELL: exit<entry",
                           "draw_when_equal": True},
@@ -6029,6 +6054,7 @@ def run_scanner():
             "historical_evidence_status": historical.get("evidence_status"),
             "volatility_state": (best.get("atr_context") or {}).get("state", "UNKNOWN"),
             "market_condition": "ATR_VOLATILITY_" + str((best.get("atr_context") or {}).get("state", "UNKNOWN")),
+            "market_regime": best.get("market_regime", "UNKNOWN"),
         },
 
         "indicators_status": {
