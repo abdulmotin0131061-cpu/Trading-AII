@@ -109,8 +109,7 @@ def run_once():
         cooldown = 1 if severity == "critical" else 6
         if claim_issue_notification(issue_id, cooldown_hours=cooldown):
             diagnosis = format_diagnosis(finding)
-            if severity in {"warning", "critical"}:
-                investigation = investigate_issue(finding, events)
+            if investigation:
                 diagnosis += "\n\nEvidence-linked investigation (hypotheses, not confirmed causes):"
                 for hypothesis in investigation["hypotheses"][:2]:
                     diagnosis += (
@@ -125,8 +124,8 @@ def run_once():
                 )
             if proposal_id:
                 diagnosis += (
-                    "\\n\\nImprovement proposal saved: " + proposal_id
-                    + "\\nApprove isolated testing only with: /approve-test " + proposal_id
+                    "\n\nImprovement proposal saved: " + proposal_id
+                    + "\nApprove isolated testing only with: /approve-test " + proposal_id
                 )
             ai_hypotheses = analyze_issue_with_llm(finding)
             if ai_hypotheses:
