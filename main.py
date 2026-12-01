@@ -1784,10 +1784,12 @@ def _wilder_adx_components(df, period=14):
             outputs={"adx": None, "plus_di": None, "minus_di": None})
         return (np.nan, np.nan, np.nan)
     adx = float(np.mean(dx_values[:period]))
+    adx_initial_mean = adx
+    adx_smoothing_updates = 0
 
     for value in dx_values[period:]:
-
         adx = ((period - 1) * adx + value) / period
+        adx_smoothing_updates += 1
 
 
 
