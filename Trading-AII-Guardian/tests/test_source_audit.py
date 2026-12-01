@@ -89,6 +89,22 @@ def indicator_new(values):
         self.assertIn("retry_reasons", function_source)
         self.assertNotIn('"api_key": api_key', function_source)
 
+    def test_live_volume_vwap_and_atr_trace_input_quality(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        by_name = {
+            item.name: ast.get_source_segment(source, item)
+            for item in ast.walk(tree)
+            if isinstance(item, ast.FunctionDef)
+        }
+        for function_name in ("indicator_volume", "indicator_vwap"):
+            self.assertIn("invalid_volume_count", by_name[function_name])
+            self.assertIn("negative_volume_count", by_name[function_name])
+            self.assertIn("volume_input_sanitization", by_name[function_name])
+        self.assertIn("invalid_ohlc_rows", by_name["_atr_series"])
+        self.assertIn("atr_warmup_or_invalid_count", by_name["_atr_series"])
+
     def test_live_adx_trace_records_smoothing_and_zero_denominator_branches(self):
         source_path = Path(__file__).resolve().parents[2] / "main.py"
         source = source_path.read_text(encoding="utf-8")
