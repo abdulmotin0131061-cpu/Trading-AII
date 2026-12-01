@@ -30,7 +30,11 @@ def initialize_database() -> None:
     """Create Guardian tables in its own database; never call on the source DB."""
     sql = _SCHEMA.read_text(encoding="utf-8")
     with _connect() as conn:
-        conn.execute(sql)
+        # Execute statements individually for psycopg3 compatibility.
+        for statement in sql.split(";"):
+            statement = statement.strip()
+            if statement:
+                conn.execute(statement)
 
 
 def save_trace_event(payload: dict[str, Any]) -> None:
