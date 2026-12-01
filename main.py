@@ -1849,6 +1849,7 @@ def _wilder_adx_components(df, period=14):
 def _atr_series(df, period=14):
 
     prev_close = df["close"].shift(1)
+    invalid_ohlc_rows = int(df[["high", "low", "close"]].isna().any(axis=1).sum())
 
     tr = pd.concat(
 
@@ -1869,8 +1870,12 @@ def _atr_series(df, period=14):
     _guardian_formula_trace("indicator.atr.series", "true_range_and_simple_atr",
         inputs={"high": df["high"], "low": df["low"], "close": df["close"]},
         parameters={"period": period, "rolling_window": period},
-        intermediates={"previous_close": prev_close, "true_range": tr},
-        outputs={"atr": atr})
+        intermediates={"previous_close": prev_close, "true_range": tr,
+                       "rolling_atr_window": tr.rolling(period).mean()},
+        outputs={"atr": atr},
+        data_quality={"row_count": len(df), "invalid_ohlc_rows": invalid_ohlc_rows,
+                      "true_range_valid_count": int(tr.notna().sum()),
+                      "atr_warmup_or_invalid_count": int(atr.isna().sum())})
     return tr, atr
 
 
@@ -2139,9 +2144,19 @@ def indicator_bollinger(df):
 @trace_function("indicator.volume")
 def indicator_volume(df):
 
-    volume = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0)
-
-
+    raw_volume = pd.to_numeric(df["volume"], errors="coerce")
+    invalid_volume_count = int(raw_volume.isna().sum())
+    negative_volume_count = int((raw_volume < 0).sum())
+    volume = raw_volume.fillna(0.0)
+    _guardian_formula_trace(
+        "indicator.volume", "volume_input_sanitization",
+        inputs={"row_count": len(raw_volume)},
+        intermediates={"invalid_volume_count": invalid_volume_count,
+                       "negative_volume_count": negative_volume_count},
+        outputs={"usable_nonzero_volume_count": int((volume > 0).sum())},
+        data_quality={"invalid_values_replaced_with_zero": invalid_volume_count,
+                      "negative_values_retained_as_supplied": negative_volume_count},
+    )
 
     if len(volume) < 20:
         _guardian_formula_trace("indicator.volume", "minimum_volume_history_gate",
@@ -2426,9 +2441,20 @@ def indicator_macd(df):
 @trace_function("indicator.vwap")
 def indicator_vwap(df):
 
-    volume = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0)
-
+    raw_volume = pd.to_numeric(df["volume"], errors="coerce")
+    invalid_volume_count = int(raw_volume.isna().sum())
+    negative_volume_count = int((raw_volume < 0).sum())
+    volume = raw_volume.fillna(0.0)
     total = float(volume.sum())
+    _guardian_formula_trace(
+        "indicator.vwap", "volume_input_sanitization",
+        inputs={"row_count": len(raw_volume)},
+        intermediates={"invalid_volume_count": invalid_volume_count,
+                       "negative_volume_count": negative_volume_count},
+        outputs={"total_volume": total, "usable_nonzero_volume_count": int((volume > 0).sum())},
+        data_quality={"invalid_values_replaced_with_zero": invalid_volume_count,
+                      "negative_values_retained_as_supplied": negative_volume_count},
+    )
 
 
 
