@@ -22,6 +22,24 @@ class WalkForwardTests(unittest.TestCase):
         for fold in report["folds"]:
             self.assertLess(fold["train_end"], fold["test_start"])
 
+    def test_source_validation_is_read_only_and_persists_report(self):
+        records = [row(i, "WIN" if i % 2 == 0 else "LOSS") for i in range(80)]
+        with patch.object(backtest, "settings", SimpleNamespace(audit_database_url="guardian-db")), \
+             patch.object(backtest, "fetch_readonly_training_records", return_value=records) as fetch, \
+             patch.object(backtest, "save_validation_run") as save:
+            report = run_source_walk_forward("eur/usd", "buy", "1min", min_train=30, test_window=10)
+        fetch.assert_called_once_with("EUR/USD", "BUY", "1min", 5000)
+        save.assert_called_once()
+        self.assertEqual(report["source"], "read_only_completed_trade_history")
+        self.assertEqual(report["persistence_status"], "SAVED_TO_GUARDIAN_DATABASE")
+        self.assertEqual(report["symbol"], "EUR/USD")
+
+    def test_source_validation_rejects_unsafe_symbol_before_database_access(self):
+        with patch.object(backtest, "fetch_readonly_training_records") as fetch:
+            with self.assertRaises(ValueError):
+                run_source_walk_forward("EUR/USD;DROP TABLE trades", "BUY", "1min")
+        fetch.assert_not_called()
+
     def test_insufficient_data_does_not_create_a_result(self):
         report = run_walk_forward([row(i, "WIN") for i in range(10)], min_train=20)
         self.assertEqual(report["status"], "INSUFFICIENT_DATA")
