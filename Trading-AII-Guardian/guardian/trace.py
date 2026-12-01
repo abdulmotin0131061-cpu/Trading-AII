@@ -238,7 +238,9 @@ def trace_function(component: str):
             try:
                 with trace_step(
                     component=component, operation=func.__qualname__,
-                    trace_id=trace_id, inputs=inputs,
+                    trace_id=trace_id, symbol=(bound.arguments.get("symbol") if bound else None),
+                    timeframe=(bound.arguments.get("timeframe") if bound else None),
+                    inputs=inputs,
                 ) as ctx:
                     result = func(*args, **kwargs)
                     ctx["outputs"] = {"return": _trace_summary(result, "return")}
