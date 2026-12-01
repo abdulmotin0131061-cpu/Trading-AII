@@ -61,7 +61,8 @@ def _reply_for_command(text: str) -> str | None:
             return f"এই Proposal transition অনুমোদিত নয়: {exc}"
         if status == "approved_for_testing":
             return (
-                f"{proposal_id} — isolated testing-এর জন্য অনুমোদিত। "
+                f"{proposal_id} — isolated testing-এর approval সংরক্ষিত হয়েছে। "
+                "কিন্তু automated patch/test runner এখনো তৈরি হয়নি, তাই এখনো কোনো test চালানো হয়নি। "
                 "এটি Live Code/Strategy পরিবর্তন বা Deployment-এর অনুমতি নয়।"
             )
         return f"{proposal_id} — proposal rejected; কোনো code পরিবর্তন করা হয়নি।"
