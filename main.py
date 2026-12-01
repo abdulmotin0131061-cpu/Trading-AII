@@ -3042,20 +3042,20 @@ def _recency_weighted_statistics(selected, now):
 
 @trace_function("historical.evidence_classification")
 def _classify_evidence_status(effective_sample_size):
-
     if effective_sample_size <= 0:
-
-        return "INSUFFICIENT"
-
-    if effective_sample_size < HISTORICAL_MIN_SAMPLES:
-
-        return "WEAK"
-
-    if effective_sample_size < HISTORICAL_STRONG_SAMPLE_MIN:
-
-        return "MODERATE"
-
-    return "STRONG"
+        status = "INSUFFICIENT"
+    elif effective_sample_size < HISTORICAL_MIN_SAMPLES:
+        status = "WEAK"
+    elif effective_sample_size < HISTORICAL_STRONG_SAMPLE_MIN:
+        status = "MODERATE"
+    else:
+        status = "STRONG"
+    _guardian_formula_trace("historical.evidence_classification", "effective_sample_size_thresholds",
+        inputs={"effective_sample_size": effective_sample_size},
+        parameters={"minimum_samples": HISTORICAL_MIN_SAMPLES,
+                    "strong_sample_minimum": HISTORICAL_STRONG_SAMPLE_MIN},
+        outputs={"evidence_status": status})
+    return status
 
 
 
@@ -3113,10 +3113,17 @@ def find_similar_historical_setups(symbol, side, features, start_time, timeframe
     try:
 
         candidates = _fast_historical_filter(symbol, side, timeframe, start_time)
-
         ranked = _rank_by_similarity(features, candidates)
-
         selected = _select_top_relevant(ranked)
+        _guardian_formula_trace("historical.pipeline", "historical_candidate_pipeline_counts",
+            inputs={"symbol": symbol, "side": side, "timeframe": timeframe,
+                    "strict_start_time_cutoff": start_time},
+            intermediates={"sql_candidates": len(candidates), "similarity_matches": len(ranked),
+                           "selected_after_top_n": len(selected)},
+            outputs={"selected_wins": sum(1 for _, row in selected if row.get("result") == "WIN"),
+                     "selected_losses": sum(1 for _, row in selected if row.get("result") == "LOSS")},
+            decision={"lookahead_prevention": "start_time < current setup",
+                      "top_n_processing_limit": HISTORICAL_TOP_N})
 
 
 
@@ -3158,8 +3165,11 @@ def find_similar_historical_setups(symbol, side, features, start_time, timeframe
 
     except Exception as exc:
 
+        _guardian_formula_trace("historical.pipeline", "historical_pipeline_exception",
+            inputs={"symbol": symbol, "side": side, "timeframe": timeframe},
+            outputs={"error_type": type(exc).__name__},
+            decision={"pipeline_completed": False}, status="error")
         print(f"Historical Evidence Pipeline Error: {exc}")
-
         return result
 
 
@@ -3468,9 +3478,19 @@ def _fetch_ml_training_data(symbol, side, now):
             )
 
             rows = cur.fetchall()
-
             cur.close()
-
+        _guardian_formula_trace("historical.candidate_filter", "sql_candidate_selection",
+            inputs={"symbol": symbol, "side": side, "timeframe": timeframe,
+                    "start_time_exclusive": start_time},
+            parameters={"lookback_limit": HISTORICAL_LOOKBACK,
+                        "result_filter": ["WIN", "LOSS"],
+                        "status_filter": "COMPLETED",
+                        "setup_features_required": True},
+            outputs={"candidate_count": len(rows),
+                     "candidate_ids": [row.get("id") for row in rows[:50]],
+                     "candidate_id_fingerprint": data_fingerprint([row.get("id") for row in rows])},
+            decision={"strict_past_only": True,
+                      "additional_candidate_ids_summary": max(0, len(rows) - 50)})
         return rows
 
     except Exception as exc:
