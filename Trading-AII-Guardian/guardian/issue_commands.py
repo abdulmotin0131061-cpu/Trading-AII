@@ -7,7 +7,7 @@ from typing import Any
 from .audit_store import (
     get_issue, get_runtime_state, recent_issues, update_issue_status, set_runtime_state,
     recent_improvement_proposals, get_improvement_proposal,
-    update_improvement_proposal_status,
+    update_improvement_proposal_status, recent_purpose_inventories,
 )
 from .notifications import configured_chat_id, poll_telegram_updates, send_telegram
 from .health import check_health
