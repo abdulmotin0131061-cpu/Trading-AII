@@ -96,6 +96,7 @@ hidden intermediate calculations after the fact.
 - `guardian/issue_commands.py`: private Telegram issue acknowledgement and feedback commands.
 - `guardian/purpose_map.py`: static module-purpose and dependency inventory.
 - `guardian/health.py`: Guardian, market-data, optional source DB and resource health checks.
+- `guardian/backtest.py`: isolated chronological expanding-window ML walk-forward evaluator.
 - `docs/`: trace contract and source-bot environment template.
 - `DEPLOYMENT.md`: generic worker deployment requirements.
 - `RAILWAY.md`: prepared Railway deployment plan; it does not deploy anything.
@@ -161,3 +162,21 @@ No signal accuracy or profitability is claimed.
 - GitHub source change monitoring polls the configured public/private repository ref, compares complete Git blob manifests, stores a baseline and reports added/modified/deleted paths. It is read-only and never deploys or edits code.
 - Private Telegram commands support acknowledgement, ignore, user-reported-fixed and reopen states. A user-reported fix is not called resolved until independently verified.
 - Still outstanding: full indicator formula traces, purpose/dependency mapping, true monetary performance data, robust change-to-issue verification, local LLM, backtest/OOS/walk-forward, shadow/paper trading, approval-gated patch/rollback, independent watchdog, and production integration tests.
+
+## Offline walk-forward validation
+
+The ML validation harness reads completed feature/outcome rows through
+TRADING_AII_READONLY_DATABASE_URL and explicitly starts a read-only transaction.
+It trains only on earlier rows, fits feature scaling on the training portion,
+then evaluates later rows in chronological folds. It does not write to the
+source database or modify the live model.
+
+Example:
+
+```bash
+python -m guardian.backtest --symbol EUR/USD --side BUY --timeframe 1m --limit 5000
+```
+
+Set GUARDIAN_DATABASE_URL as well if the validation report should be saved to
+guardian_validation_runs. This is ML feature/outcome walk-forward validation,
+not a full strategy/candle backtest and not proof of future profitability.
