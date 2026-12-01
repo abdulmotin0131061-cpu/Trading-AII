@@ -89,6 +89,21 @@ def indicator_new(values):
         self.assertIn("retry_reasons", function_source)
         self.assertNotIn('"api_key": api_key', function_source)
 
+    def test_indicator_pipeline_traces_volume_column_presence_and_quality(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        node = next(
+            item for item in ast.walk(tree)
+            if isinstance(item, ast.FunctionDef) and item.name == "calculate_indicators"
+        )
+        function_source = ast.get_source_segment(source, node)
+        for required in (
+            "volume_column_validation", "volume_column_present",
+            "invalid_volume_count", "negative_volume_count", "volume_available",
+        ):
+            self.assertIn(required, function_source)
+
     def test_live_volume_vwap_and_atr_trace_input_quality(self):
         source_path = Path(__file__).resolve().parents[2] / "main.py"
         source = source_path.read_text(encoding="utf-8")
