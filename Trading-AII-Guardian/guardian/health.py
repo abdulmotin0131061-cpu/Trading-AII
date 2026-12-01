@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import socket
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -68,12 +69,82 @@ def _resource_health() -> dict[str, Any]:
         memory_peak_mb = round(max_rss / 1024, 2)
     except (ImportError, OSError, ValueError):
         memory_peak_mb = None
+
+    available_memory_percent = None
+    try:
+        memory = {}
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            key, value = line.split(":", 1)
+            memory[key] = int(value.strip().split()[0])
+        total_kb = memory.get("MemTotal", 0)
+        available_kb = memory.get("MemAvailable", 0)
+        if total_kb > 0:
+            available_memory_percent = round(available_kb / total_kb * 100, 2)
+    except (OSError, ValueError, IndexError):
+        pass
+
+    cpu_load_1m = None
+    cpu_count = os.cpu_count() or 1
+    try:
+        cpu_load_1m = round(os.getloadavg()[0], 2)
+    except (AttributeError, OSError):
+        pass
+    warnings = []
+    if disk_free_percent is not None and disk_free_percent < 10:
+        warnings.append("low_disk_space")
+    if available_memory_percent is not None and available_memory_percent < 5:
+        warnings.append("low_system_memory")
+    if cpu_load_1m is not None and cpu_load_1m > cpu_count * 2:
+        warnings.append("high_system_load")
     return {
-        "status": "warning" if disk_free_percent is not None and disk_free_percent < 10 else "ok",
+        "status": "warning" if warnings else "ok",
+        "warnings": warnings,
         "disk_free_bytes": disk.free,
         "disk_free_percent": disk_free_percent,
         "process_peak_rss_mb": memory_peak_mb,
-        "resource_note": "Peak RSS is process high-water mark, not live memory usage.",
+        "system_memory_available_percent": available_memory_percent,
+        "cpu_load_1m": cpu_load_1m,
+        "cpu_count": cpu_count,
+        "resource_note": "CPU load is system-wide; peak RSS is process high-water mark, not live memory usage.",
+    }
+
+
+def _clock_health(conn, now: datetime) -> dict[str, Any]:
+    try:
+        database_now = conn.execute("SELECT NOW()").fetchone()[0]
+        if database_now.tzinfo is None:
+            database_now = database_now.replace(tzinfo=timezone.utc)
+        offset = abs((now - database_now.astimezone(timezone.utc)).total_seconds())
+        return {
+            "status": "warning" if offset > 5 else "ok",
+            "system_database_clock_offset_seconds": round(offset, 3),
+            "warning_threshold_seconds": 5,
+            "database_time": database_now.isoformat(),
+        }
+    except Exception as exc:
+        return {"status": "error", "error_type": type(exc).__name__}
+
+
+def _tcp_probe(host: str, port: int = 443, timeout: float = 3.0) -> dict[str, Any]:
+    started = datetime.now(timezone.utc)
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            elapsed = (datetime.now(timezone.utc) - started).total_seconds() * 1000
+        return {"status": "ok", "host": host, "port": port, "latency_ms": round(elapsed, 2)}
+    except OSError as exc:
+        return {"status": "error", "host": host, "port": port, "error_type": type(exc).__name__}
+
+
+def _network_health() -> dict[str, Any]:
+    checks = {"market_data_provider": _tcp_probe(settings.market_data_host)}
+    telegram_configured = bool(os.getenv("GUARDIAN_TELEGRAM_BOT_TOKEN", "").strip())
+    if telegram_configured:
+        checks["telegram_api"] = _tcp_probe("api.telegram.org")
+    statuses = [item["status"] for item in checks.values()]
+    return {
+        "status": "ok" if all(value == "ok" for value in statuses) else "warning",
+        "checks": checks,
+        "note": "TCP reachability only; does not prove API authentication, rate limits or data correctness.",
     }
 
 
@@ -95,6 +166,7 @@ def check_health() -> dict[str, Any]:
             conn.execute("SELECT 1").fetchone()
             result["checks"]["audit_database"] = {"status": "ok"}
             result["checks"]["market_data"] = _market_data_health(conn, now)
+            result["checks"]["clock"] = _clock_health(conn, now)
     except Exception as exc:
         result["checks"]["audit_database"] = {
             "status": "error", "error_type": type(exc).__name__,
@@ -103,6 +175,7 @@ def check_health() -> dict[str, Any]:
 
     result["checks"]["source_database_readonly"] = _source_database_health()
     result["checks"]["resources"] = _resource_health()
+    result["checks"]["network"] = _network_health()
     statuses = [item.get("status") for item in result["checks"].values()]
     result["status"] = (
         "ok" if all(status in {"ok", "not_configured"} for status in statuses)
