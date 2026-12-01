@@ -9,6 +9,7 @@ from .audit_store import initialize_database, _connect, claim_issue_notification
 from .analysis import analyze_recent_events, format_diagnosis
 from .issue_tracker import record_issue
 from .notifications import send_telegram
+from .llm_analysis import analyze_issue_with_llm
 from .reports import build_daily_report, send_daily_report
 
 TZ = ZoneInfo("Asia/Dhaka")
@@ -31,7 +32,11 @@ def run_once():
     for finding in analyze_recent_events(events):
         issue_id = record_issue(**finding)
         if claim_issue_notification(issue_id, cooldown_hours=6):
-            delivered = send_telegram(format_diagnosis(finding) + f"\nIssue ID: {issue_id}")
+            diagnosis = format_diagnosis(finding)
+            ai_hypotheses = analyze_issue_with_llm(finding)
+            if ai_hypotheses:
+                diagnosis += "\n\nOptional AI hypotheses (not confirmed root cause):\n" + ai_hypotheses
+            delivered = send_telegram(diagnosis + f"\nIssue ID: {issue_id}")
             if not delivered:
                 release_issue_notification(issue_id)
 
