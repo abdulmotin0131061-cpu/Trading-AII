@@ -2866,13 +2866,17 @@ def _select_top_relevant(ranked):
     limit: everything not selected here simply isn't used for *this*
     decision, it still exists permanently in PostgreSQL."""
     selected = ranked[:HISTORICAL_TOP_N]
-    _guardian_formula_trace("historical.top_selection", "top_n_distance_selection",
-        inputs={"ranked_count": len(ranked)},
-        parameters={"top_n": HISTORICAL_TOP_N},
-        intermediates={"ranked_distances_head": [float(distance) for distance, _ in ranked[:HISTORICAL_TOP_N + 5]]},
-        outputs={"selected_count": len(selected),
-                 "selected_candidate_ids": [row.get("id") for _, row in selected]},
-        decision={"excluded_by_processing_cap": max(0, len(ranked) - len(selected))})
+    for offset in range(0, len(selected), 50):
+        chunk = selected[offset:offset + 50]
+        _guardian_formula_trace("historical.top_selection", "top_n_selection_batch",
+            inputs={"ranked_count": len(ranked), "selected_offset": offset},
+            parameters={"top_n": HISTORICAL_TOP_N, "chunk_size": 50},
+            intermediates={"selected_candidates": [
+                {"rank": offset + index + 1, "candidate_id": row.get("id"),
+                 "distance": float(distance), "result": row.get("result")}
+                for index, (distance, row) in enumerate(chunk)]},
+            outputs={"selected_in_chunk": len(chunk)},
+            decision={"excluded_by_processing_cap": max(0, len(ranked) - len(selected))})
     return selected
 
 
