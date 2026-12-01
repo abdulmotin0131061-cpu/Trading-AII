@@ -66,6 +66,7 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
             "timeframe": event.get("timeframe") or inputs.get("timeframe"),
             "market_condition": inputs.get("market_condition") or outputs.get("market_condition"),
             "occurred_at": occurred,
+            "entry_time": inputs.get("entry_time") or occurred,
             "stake": _number(inputs.get("stake")),
             "net_pnl": _number(outputs.get("net_pnl")),
             "equity_after": _number(outputs.get("equity_after")),
@@ -74,7 +75,7 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
         })
         try:
             from datetime import datetime
-            stamp = datetime.fromisoformat(str(occurred).replace("Z", "+00:00"))
+            stamp = datetime.fromisoformat(str(outcomes[-1].get("entry_time")).replace("Z", "+00:00"))
             if stamp.tzinfo is not None:
                 item_hour = stamp.astimezone(ZoneInfo("Asia/Dhaka")).hour
                 outcomes[-1]["dhaka_hour_bucket"] = (
