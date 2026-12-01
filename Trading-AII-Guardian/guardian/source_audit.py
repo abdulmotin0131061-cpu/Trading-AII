@@ -23,7 +23,7 @@ CALCULATION_PREFIXES = (
     "get_market_data", "get_batch_market_data", "get_candle_at_time",
 )
 
-TRACE_CALL_NAMES = {"record_stage", "trace_step", "timed_stage"}
+TRACE_CALL_NAMES = {"record_stage", "trace_step", "timed_stage", "trace_function"}
 
 
 def _function_nodes(tree: ast.AST) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
