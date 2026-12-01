@@ -18,6 +18,7 @@ from .audit_store import (get_issue, record_issue_system_escalation, set_runtime
 from .issue_commands import process_telegram_commands
 from .issue_tracker import has_new_evidence_since_user_action
 from .health import check_health, health_findings
+from .purpose_monitor import refresh_purpose_inventories
 from .root_cause import investigate_issue
 from .improvement_advisor import build_improvement_proposal
 from .bridge import record_stage
@@ -27,6 +28,7 @@ TZ = ZoneInfo("Asia/Dhaka")
 logger = logging.getLogger("trading_aii_guardian.runner")
 _last_code_poll_monotonic = 0.0
 _last_health_poll_monotonic = 0.0
+_last_purpose_poll_monotonic = 0.0
 _last_audit_db_failure_alert_monotonic = 0.0
 
 
@@ -52,7 +54,7 @@ def _advance_escalation_baseline(issue_id: str, issue_status: str, delivered: bo
 
 
 def run_once():
-    global _last_code_poll_monotonic, _last_health_poll_monotonic
+    global _last_code_poll_monotonic, _last_health_poll_monotonic, _last_purpose_poll_monotonic
     global _last_audit_db_failure_alert_monotonic
     now_monotonic = time.monotonic()
     # Persist an explicit worker heartbeat for the independent watchdog.
@@ -101,6 +103,23 @@ def run_once():
         except Exception:
             # Code-monitor failure is recorded locally; it must not stop event monitoring.
             logger.exception("Read-only GitHub source change check failed")
+    purpose_interval = max(300, int(os.getenv("GUARDIAN_PURPOSE_POLL_SECONDS", "21600")))
+    if settings.source_github_repo and (
+        now_monotonic - _last_purpose_poll_monotonic >= purpose_interval
+    ):
+        _last_purpose_poll_monotonic = now_monotonic
+        try:
+            inventories = refresh_purpose_inventories(runtime_events=_recent_events(hours=24))
+            for inventory in inventories:
+                logger.info(
+                    "Purpose inventory refreshed: path=%s functions=%s runtime_observed=%s "
+                    "ambiguous=%s commit=%s",
+                    inventory.get("source_path"), inventory.get("function_count"),
+                    inventory.get("runtime_observed_count"), inventory.get("ambiguous_call_count"),
+                    str(inventory.get("commit_sha", ""))[:12],
+                )
+        except Exception:
+            logger.exception("Runtime-aware source purpose inventory refresh failed")
     for finding in findings:
         issue_id = record_issue(**finding)
         current_issue = get_issue(issue_id)
