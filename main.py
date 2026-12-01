@@ -2770,10 +2770,17 @@ def _fast_historical_filter(symbol, side, timeframe, start_time):
             )
 
             rows = cur.fetchall()
-
-            cur.close()
-
-        return rows
+        cur.close()
+        _guardian_formula_trace("ml.training_data", "past_completed_trade_selection",
+            inputs={"symbol": symbol, "side": side, "cutoff_time": now,
+                    "timeframe": TIMEFRAME},
+            parameters={"minimum_training_samples": ML_MIN_TRAINING_SAMPLES,
+                        "history_limit": ML_TRAIN_HISTORY_LIMIT},
+            outputs={"rows_selected": len(rows),
+                     "win_rows": sum(1 for row in rows if row.get("result") == "WIN"),
+                     "loss_rows": sum(1 for row in rows if row.get("result") == "LOSS")},
+            decision={"strictly_before_cutoff": True, "query_scope": "completed WIN/LOSS only"})
+    return rows
 
     except Exception as exc:
 
@@ -3461,11 +3468,11 @@ def _fetch_ml_training_data(symbol, side, now):
 def _train_ml_model(symbol, side, now):
 
     rows = _fetch_ml_training_data(symbol, side, now)
-
-
-
     if len(rows) < ML_MIN_TRAINING_SAMPLES:
-
+        _guardian_formula_trace("ml.train", "minimum_query_training_rows_gate",
+            inputs={"selected_rows": len(rows)},
+            parameters={"minimum_training_samples": ML_MIN_TRAINING_SAMPLES},
+            decision={"accepted": False, "reason": "insufficient_query_rows"})
         return {"status": "INSUFFICIENT_TRAINING_DATA", "samples": len(rows)}
 
 
@@ -3650,9 +3657,19 @@ def ml_predict(symbol, side, features):
 
         vector = np.array([_safe_float(features.get(name), 0.0) for name in feature_names], dtype=float)
 
-        z = float(vector @ weights + float(model.get("bias", 0.0)))
-
+        bias = float(model.get("bias", 0.0))
+        weighted_features = vector * weights
+        z = float(vector @ weights + bias)
         probability = float(_sigmoid(np.array([z]))[0]) * 100.0
+        _guardian_formula_trace("ml.predict", "linear_logit_and_sigmoid_prediction",
+            inputs={"feature_names": feature_names, "features": vector, "weights": weights,
+                    "bias": bias},
+            intermediates={"weighted_feature_contributions": weighted_features,
+                           "dot_product": float(weighted_features.sum()),
+                           "logit": z, "sigmoid_probability_0_to_1": probability / 100.0},
+            outputs={"probability_percent": probability},
+            data_quality={"probability_calibration": "NOT_ESTABLISHED",
+                          "train_accuracy_is_not_out_of_sample_accuracy": True})
 
     except Exception as exc:
 
@@ -5536,7 +5553,7 @@ def run_scanner():
 
 
         conf = round(float(candidate["confidence"]), 1)
-
+        _trace_id = candidate.get("guardian_trace_id")
         historical = find_similar_historical_setups(
 
             symbol=candidate["symbol"],
@@ -5548,13 +5565,13 @@ def run_scanner():
             start_time=target_start,
 
             timeframe=TIMEFRAME,
-
+            _guardian_trace_id=_trace_id,
+            _guardian_symbol=candidate["symbol"],
         )
-
-        ml_result = ml_predict(candidate["symbol"], candidate["side"], candidate["setup_features"])
-
-        final = make_final_decision(candidate["side"], conf, historical, ml_result)
-        _trace_id = candidate.get("guardian_trace_id")
+        ml_result = ml_predict(candidate["symbol"], candidate["side"], candidate["setup_features"],
+                               _guardian_trace_id=_trace_id, _guardian_symbol=candidate["symbol"])
+        final = make_final_decision(candidate["side"], conf, historical, ml_result,
+                                    _guardian_trace_id=_trace_id, _guardian_symbol=candidate["symbol"])
         if GUARDIAN_OBSERVER_AVAILABLE and _trace_id:
             record_stage(trace_id=_trace_id, component="evidence.historical",
                          operation="historical_similarity_pipeline", symbol=candidate["symbol"],
@@ -5620,7 +5637,8 @@ def run_scanner():
 
     atr_pct = atr / price * 100.0 if (price > 0 and np.isfinite(atr)) else 0.0
 
-    rec_time = _choose_expiry(final["combined_confidence"], atr_pct, historical)
+    rec_time = _choose_expiry(final["combined_confidence"], atr_pct, historical,
+                              _guardian_trace_id=_trace_id, _guardian_symbol=best["symbol"])
 
     start = target_start
 
