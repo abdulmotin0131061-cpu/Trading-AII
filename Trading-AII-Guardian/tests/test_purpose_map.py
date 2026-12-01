@@ -29,6 +29,23 @@ def unused_helper():
         self.assertEqual(report["dependency_edge_count"], 1)
         self.assertEqual(report["semantic_certainty"], "HEURISTIC_NOT_PROOF")
 
+    def test_module_and_function_purpose_summaries_include_docstring_evidence(self):
+        report = build_purpose_map('''
+"""Signal engine that calculates indicators and produces directional signals."""
+import math
+from collections import Counter
+
+def get_prices():
+    """Fetch recent market prices from the configured provider."""
+    return []
+''')
+        item = report["functions"][0]
+        self.assertIn("Signal engine", report["module_purpose_summary"])
+        self.assertIn("math", report["imports"])
+        self.assertEqual(report["top_level_function_count"], 1)
+        self.assertEqual(item["purpose_summary_source"], "DOCSTRING")
+        self.assertIn("Fetch recent market prices", item["purpose_summary"])
+
     def test_qualified_names_preserve_duplicate_class_methods_and_report_ambiguity(self):
         source = '''
 def same_name():
