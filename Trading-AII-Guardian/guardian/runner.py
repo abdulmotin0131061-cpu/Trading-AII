@@ -107,9 +107,9 @@ def run_once():
     if settings.source_github_repo and (
         now_monotonic - _last_purpose_poll_monotonic >= purpose_interval
     ):
-        _last_purpose_poll_monotonic = now_monotonic
         try:
             inventories = refresh_purpose_inventories(runtime_events=_recent_events(hours=24))
+            _last_purpose_poll_monotonic = now_monotonic
             for inventory in inventories:
                 logger.info(
                     "Purpose inventory refreshed: path=%s functions=%s runtime_observed=%s "
@@ -119,6 +119,8 @@ def run_once():
                     str(inventory.get("commit_sha", ""))[:12],
                 )
         except Exception:
+            # Retry transient GitHub/API failures after five minutes, not six hours.
+            _last_purpose_poll_monotonic = now_monotonic - purpose_interval + 300
             logger.exception("Runtime-aware source purpose inventory refresh failed")
     for finding in findings:
         issue_id = record_issue(**finding)
