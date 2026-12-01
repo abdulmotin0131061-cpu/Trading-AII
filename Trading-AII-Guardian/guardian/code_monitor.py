@@ -1,10 +1,12 @@
-"""Read-only GitHub source change detector.
+"""Read-only GitHub file and function change detector.
 
 It records complete Git tree manifests in Guardian's own database. It never
 checks out, edits, merges, deploys, or rolls back source code.
 """
 from __future__ import annotations
 
+import ast
+import hashlib
 from typing import Any
 from urllib.parse import quote
 
@@ -17,9 +19,9 @@ from .config import settings
 API = "https://api.github.com"
 
 
-def _headers() -> dict[str, str]:
+def _headers(raw: bool = False) -> dict[str, str]:
     headers = {
-        "Accept": "application/vnd.github+json",
+        "Accept": "application/vnd.github.raw" if raw else "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "Trading-AII-Guardian",
     }
@@ -61,8 +63,59 @@ def fetch_repository_manifest(repository: str, git_ref: str) -> tuple[str, dict[
     return commit_sha, manifest
 
 
+def fetch_function_hashes(repository: str, commit_sha: str, path: str) -> dict[str, str]:
+    """Fetch one Python file at an immutable commit and hash each function body."""
+    safe_repo = quote(repository, safe="/")
+    safe_path = quote(path, safe="/")
+    response = requests.get(
+        f"{API}/repos/{safe_repo}/contents/{safe_path}?ref={quote(commit_sha, safe='')}",
+        headers=_headers(raw=True), timeout=20,
+    )
+    response.raise_for_status()
+    source = response.text
+    if len(source.encode("utf-8")) > 2_000_000:
+        raise RuntimeError(f"Python source too large for function audit: {path}")
+    tree = ast.parse(source, filename=path)
+    hashes: dict[str, str] = {}
+
+    class FunctionVisitor(ast.NodeVisitor):
+        def __init__(self):
+            self.scope: list[str] = []
+
+        def visit_ClassDef(self, node):
+            self.scope.append(node.name)
+            self.generic_visit(node)
+            self.scope.pop()
+
+        def visit_FunctionDef(self, node):
+            self._visit_function(node)
+
+        def visit_AsyncFunctionDef(self, node):
+            self._visit_function(node)
+
+        def _visit_function(self, node):
+            self.scope.append(node.name)
+            qualified = ".".join(self.scope)
+            segment = ast.get_source_segment(source, node) or ""
+            hashes[qualified] = hashlib.sha256(segment.encode("utf-8")).hexdigest()
+            self.generic_visit(node)
+            self.scope.pop()
+
+    FunctionVisitor().visit(tree)
+    return hashes
+
+
+def _normalise_snapshot(manifest: dict[str, Any]) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+    if "files" in manifest and isinstance(manifest.get("files"), dict):
+        files = manifest.get("files") or {}
+        functions = manifest.get("functions") or {}
+        return files, functions
+    # Legacy file-only snapshots remain readable.
+    return manifest, {}
+
+
 def check_source_changes() -> dict[str, Any] | None:
-    """Return one evidence-backed change finding, or None for baseline/no change."""
+    """Report file and selected Python-function changes after a baseline exists."""
     repository = settings.source_github_repo.strip()
     git_ref = settings.source_github_ref.strip() or "main"
     if not repository:
@@ -70,28 +123,73 @@ def check_source_changes() -> dict[str, Any] | None:
     if repository.count("/") != 1 or any(part in {"", ".", ".."} for part in repository.split("/")):
         raise ValueError("TRADING_AII_GITHUB_REPO must be owner/repository")
 
-    commit_sha, current_manifest = fetch_repository_manifest(repository, git_ref)
+    commit_sha, current_files = fetch_repository_manifest(repository, git_ref)
     previous = latest_code_snapshot(repository, git_ref)
-    # Only complete, successful fetches are saved. Avoid duplicate DB rows
-    # when the repository has not changed since the last poll.
+    python_paths = [
+        item.strip() for item in settings.source_github_python_paths.split(",") if item.strip()
+    ]
     if previous is None:
-        save_code_snapshot(repository, git_ref, commit_sha, current_manifest)
+        function_baseline = {
+            path: fetch_function_hashes(repository, commit_sha, path)
+            for path in python_paths if path in current_files
+        }
+        save_code_snapshot(repository, git_ref, commit_sha,
+                           {"files": current_files, "functions": function_baseline})
         return None
 
-    old_manifest = previous["file_manifest"] or {}
-    if previous.get("commit_sha") == commit_sha and old_manifest == current_manifest:
+    old_files, old_functions = _normalise_snapshot(previous["file_manifest"] or {})
+    if previous.get("commit_sha") == commit_sha and old_files == current_files:
         return None
-    save_code_snapshot(repository, git_ref, commit_sha, current_manifest)
-    added = sorted(set(current_manifest) - set(old_manifest))
-    deleted = sorted(set(old_manifest) - set(current_manifest))
+
+    added = sorted(set(current_files) - set(old_files))
+    deleted = sorted(set(old_files) - set(current_files))
     modified = sorted(
-        path for path in set(current_manifest) & set(old_manifest)
-        if current_manifest[path] != old_manifest[path]
+        path for path in set(current_files) & set(old_files)
+        if current_files[path] != old_files[path]
     )
-    if not (added or deleted or modified):
+    changed_paths = added + modified + deleted
+    current_functions = dict(old_functions)
+    function_changes = []
+    for path in python_paths:
+        if path not in current_files:
+            new_hashes = {}
+            if path not in old_functions:
+                continue
+        elif path in changed_paths or path not in old_functions:
+            new_hashes = fetch_function_hashes(repository, commit_sha, path)
+        else:
+            continue
+        old_hashes = old_functions.get(path, {})
+        if old_hashes:
+            new_names, old_names = set(new_hashes), set(old_hashes)
+            function_changes.append({
+                "path": path,
+                "added_functions": sorted(new_names - old_names),
+                "deleted_functions": sorted(old_names - new_names),
+                "modified_functions": sorted(
+                    name for name in new_names & old_names
+                    if new_hashes[name] != old_hashes[name]
+                ),
+                "baseline_available": True,
+            })
+        else:
+            function_changes.append({
+                "path": path, "added_functions": [], "deleted_functions": [],
+                "modified_functions": [], "baseline_available": False,
+                "note": "Function baseline created; comparison starts on the next commit.",
+            })
+        if path in current_files:
+            current_functions[path] = new_hashes
+        else:
+            current_functions.pop(path, None)
+
+    if previous.get("commit_sha") == commit_sha and old_files == current_files:
+        return None
+    save_code_snapshot(repository, git_ref, commit_sha,
+                       {"files": current_files, "functions": current_functions})
+    if not changed_paths:
         return None
 
-    changed_paths = (added + modified + deleted)
     return {
         "component": "source_code.change_detection",
         "symptom": f"new_commit_{commit_sha[:12]}",
@@ -108,9 +206,10 @@ def check_source_changes() -> dict[str, Any] | None:
             "added_files": added[:50],
             "modified_files": modified[:50],
             "deleted_files": deleted[:50],
+            "function_changes": function_changes,
             "changed_file_list_truncated": len(changed_paths) > 150,
             "total_changed_files": len(changed_paths),
             "action_taken": "snapshot_only_no_code_changed_no_deployment",
-            "confidence": "exact Git blob SHA comparison from complete Git tree",
+            "confidence": "exact Git blob SHA and selected Python AST function SHA comparison",
         },
     }
