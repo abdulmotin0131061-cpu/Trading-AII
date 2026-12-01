@@ -5,7 +5,7 @@ import re
 from typing import Any
 
 from .audit_store import (
-    get_issue, get_runtime_state, recent_issues, set_issue_status, set_runtime_state,
+    get_issue, get_runtime_state, recent_issues, update_issue_status, set_runtime_state,
 )
 from .notifications import configured_chat_id, poll_telegram_updates, send_telegram
 
@@ -48,7 +48,7 @@ def _reply_for_command(text: str) -> str | None:
         "/fixed": "user_reported_fixed",
         "/reopen": "open",
     }[command]
-    set_issue_status(issue_id, status, note)
+    update_issue_status(issue_id, status, note)
     if status == "user_reported_fixed":
         return (
             f"{issue_id} — তুমি জানিয়েছ সমস্যাটি ঠিক করেছ। "
