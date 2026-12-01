@@ -10,6 +10,21 @@ ISSUE = "guardian-" + "a" * 24
 
 
 class IssueCommandTests(unittest.TestCase):
+    def test_health_command_summarizes_checks_without_claiming_profitability(self):
+        report = {
+            "status": "degraded",
+            "checks": {
+                "audit_database": {"status": "ok"},
+                "trace_writer": {"status": "warning", "queue_size": 1900, "queue_capacity": 2000},
+            },
+        }
+        with patch.object(issue_commands, "check_health", return_value=report):
+            reply = issue_commands._reply_for_command("/health")
+        self.assertIn("Guardian Health: DEGRADED", reply)
+        self.assertIn("trace_writer: WARNING", reply)
+        self.assertIn("queue_size=1900", reply)
+        self.assertIn("not proof of successful trading", reply)
+
     def test_acknowledgement_suppresses_ordinary_repeats(self):
         issue = {"issue_id": ISSUE, "title": "Test issue"}
         with patch.object(issue_commands, "get_issue", return_value=issue), \
