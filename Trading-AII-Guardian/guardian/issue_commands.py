@@ -54,16 +54,16 @@ def _reply_for_command(text: str) -> str | None:
             )
         metrics = report.get("pooled_out_of_sample_metrics") or {}
         return (
-            f"Walk-forward validation: {report.get('status')}\\n"
-            f"Market: {report.get('symbol')} | {report.get('side')} | {report.get('timeframe')}\\n"
+            f"Walk-forward validation: {report.get('status')}\n"
+            f"Market: {report.get('symbol')} | {report.get('side')} | {report.get('timeframe')}\n"
             f"Usable samples: {report.get('usable_samples', 0)} | "
             f"Rejected rows: {report.get('rejected_rows', 0)} | "
-            f"Folds: {report.get('fold_count', 0)}\\n"
+            f"Folds: {report.get('fold_count', 0)}\n"
             f"OOS accuracy: {metrics.get('accuracy_percent', 'Unavailable')}% | "
-            f"Majority baseline: {metrics.get('majority_baseline_accuracy_percent', 'Unavailable')}%\\n"
+            f"Majority baseline: {metrics.get('majority_baseline_accuracy_percent', 'Unavailable')}%\n"
             f"Brier score: {metrics.get('brier_score', 'Unavailable')} | "
-            f"Log loss: {metrics.get('log_loss', 'Unavailable')}\\n"
-            f"Persistence: {report.get('persistence_status', 'Unavailable')}\\n"
+            f"Log loss: {metrics.get('log_loss', 'Unavailable')}\n"
+            f"Persistence: {report.get('persistence_status', 'Unavailable')}\n"
             "এটি stored ML feature/outcome mapping পরীক্ষা করে, full strategy backtest নয় এবং লাভের নিশ্চয়তা নয়।"
         )
     if command == "/purpose":
