@@ -70,6 +70,12 @@ def build_daily_report(report_day: date | None = None) -> dict[str, Any]:
                GROUP BY component, operation ORDER BY n DESC LIMIT 10""",
             (start, end),
         ).fetchall()
+        purpose_rows = conn.execute(
+            """SELECT DISTINCT ON (repository, git_ref, source_path)
+                      repository, git_ref, source_path, commit_sha, inventory, updated_at
+               FROM guardian_purpose_inventories
+               ORDER BY repository, git_ref, source_path, updated_at DESC"""
+        ).fetchall()
         outcome_rows = conn.execute(
             """SELECT payload FROM guardian_trace_events
                WHERE occurred_at >= %s AND occurred_at <= %s
@@ -81,6 +87,29 @@ def build_daily_report(report_day: date | None = None) -> dict[str, Any]:
         outcome_counts = {key: performance.get(key, 0)
                           for key in ("wins", "losses", "draws")}
         win_rate = performance.get("win_rate_percent")
+        purpose_inventories = []
+        for row in purpose_rows:
+            inventory = row[4] or {}
+            functions = inventory.get("functions", [])
+            purpose_inventories.append({
+                "repository": row[0], "git_ref": row[1], "source_path": row[2],
+                "commit_sha": row[3], "updated_at": row[5],
+                "function_count": inventory.get("function_count", len(functions)),
+                "dependency_edge_count": inventory.get("dependency_edge_count", 0),
+                "ambiguous_call_count": inventory.get("ambiguous_call_count", 0),
+                "runtime_observed_count": sum(
+                    item.get("runtime_observation") == "OBSERVED" for item in functions
+                ),
+                "runtime_ambiguous_count": sum(
+                    item.get("runtime_observation") == "AMBIGUOUS_RUNTIME_MATCH"
+                    for item in functions
+                ),
+                "not_seen_in_window_count": sum(
+                    item.get("runtime_observation") == "NOT_SEEN_IN_WINDOW"
+                    for item in functions
+                ),
+                "semantic_certainty": inventory.get("semantic_certainty"),
+            })
         report = {
             "date": day.isoformat(), "timezone": "Asia/Dhaka",
             "trace_events": totals[0], "error_events": totals[1],
@@ -91,6 +120,7 @@ def build_daily_report(report_day: date | None = None) -> dict[str, Any]:
             "latest_system_health": (latest_health[0].get("outputs")
                                      if latest_health else None),
             "code_changes": [{"title": row[0], "evidence": row[1]} for row in code_changes],
+            "purpose_inventories": purpose_inventories,
             "resolved_issues": [{"issue_id": row[0], "title": row[1], "severity": row[2]}
                                 for row in resolved_issues],
             "improvement_suggestions": [
