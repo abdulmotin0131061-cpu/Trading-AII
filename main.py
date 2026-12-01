@@ -3253,17 +3253,27 @@ def _fit_logistic_regression(X, y, l2=ML_L2_REG, lr=ML_LEARNING_RATE, iterations
             "error_mean": float(error.mean()),
             "gradient_weight_l2_norm": float(np.linalg.norm(grad_w)),
             "gradient_bias": grad_b,
+            "gradient_weights": grad_w.tolist(),
             "weights_l2_norm_before_update": float(np.linalg.norm(weights)),
             "bias_before_update": float(bias),
         })
         weights -= lr * grad_w
         bias -= lr * grad_b
+        iteration_evidence[-1]["weights_after_update"] = weights.tolist()
+        iteration_evidence[-1]["bias_after_update"] = float(bias)
 
 
 
     preds = _sigmoid(X_std @ weights + bias)
-
     train_accuracy = float(((preds >= 0.5).astype(float) == y).mean())
+    for offset in range(0, len(iteration_evidence), 50):
+        chunk = iteration_evidence[offset:offset + 50]
+        _guardian_formula_trace("ml.logistic_fit", "gradient_descent_iteration_batch",
+            inputs={"iteration_offset": offset, "total_iterations": len(iteration_evidence)},
+            parameters={"learning_rate": lr, "l2_regularization": l2},
+            intermediates={"iterations": chunk},
+            data_quality={"trace_completeness": "FORMULA_STEP",
+                          "gradient_and_parameter_updates_included": True})
 
 
 
@@ -3478,9 +3488,9 @@ def _train_ml_model(symbol, side, now):
 
 
     X_list, y_list = [], []
-
-
-
+    skipped_invalid_json = 0
+    skipped_non_dictionary = 0
+    skipped_non_finite = 0
     for row in rows:
 
         fs = row.get("setup_features")
@@ -3494,21 +3504,14 @@ def _train_ml_model(symbol, side, now):
                 fs = json.loads(fs)
 
             except (TypeError, ValueError):
-
+                skipped_invalid_json += 1
                 continue
-
-
-
         if not isinstance(fs, dict):
-
+            skipped_non_dictionary += 1
             continue
-
-
-
         vector = [_safe_float(fs.get(name), 0.0) for name in FEATURE_NAMES]
-
         if not all(np.isfinite(v) for v in vector):
-
+            skipped_non_finite += 1
             continue
 
 
@@ -3527,6 +3530,14 @@ def _train_ml_model(symbol, side, now):
         return {"status": "INSUFFICIENT_TRAINING_DATA", "samples": len(X_list)}
     X = np.array(X_list, dtype=float)
     y = np.array(y_list, dtype=float)
+    _guardian_formula_trace("ml.train", "training_feature_row_validation",
+        inputs={"query_rows": len(rows)},
+        intermediates={"skipped_invalid_json": skipped_invalid_json,
+                       "skipped_non_dictionary": skipped_non_dictionary,
+                       "skipped_non_finite": skipped_non_finite,
+                       "valid_rows": len(X_list)},
+        outputs={"valid_feature_matrix_shape": list(X.shape)},
+        decision={"minimum_valid_samples_met": len(X_list) >= ML_MIN_TRAINING_SAMPLES})
     _guardian_formula_trace("ml.train", "training_matrix_construction",
         inputs={"rows_returned_from_query": len(rows)},
         parameters={"feature_names": FEATURE_NAMES, "timeframe": TIMEFRAME,
