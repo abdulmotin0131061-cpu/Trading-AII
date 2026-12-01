@@ -10,6 +10,46 @@ ISSUE = "guardian-" + "a" * 24
 
 
 class IssueCommandTests(unittest.TestCase):
+    def test_purpose_command_summarizes_runtime_inventory(self):
+        stored = {
+            "source_path": "main.py", "commit_sha": "1234567890abcdef",
+            "inventory": {
+                "function_count": 2, "dependency_edge_count": 1,
+                "functions": [
+                    {"qualified_name": "get_prices", "function": "get_prices",
+                     "purpose_category": "data_access", "runtime_observation": "OBSERVED"},
+                    {"qualified_name": "indicator_rsi", "function": "indicator_rsi",
+                     "purpose_category": "indicator_calculation", "runtime_observation": "NOT_SEEN_IN_WINDOW"},
+                ],
+            },
+        }
+        with patch.object(issue_commands, "recent_purpose_inventories", return_value=[stored]):
+            reply = issue_commands._reply_for_command("/purpose")
+        self.assertIn("Functions: 2", reply)
+        self.assertIn("Runtime observed: 1", reply)
+        self.assertIn("get_prices", reply)
+
+    def test_purpose_command_returns_specific_function_details(self):
+        stored = {
+            "source_path": "main.py", "commit_sha": "1234567890abcdef",
+            "inventory": {
+                "functions": [{
+                    "qualified_name": "indicator_rsi", "function": "indicator_rsi",
+                    "purpose_summary": "Calculate RSI from candle closes",
+                    "purpose_category": "indicator_calculation",
+                    "purpose_confidence": "NAME_HEURISTIC",
+                    "runtime_observation": "OBSERVED",
+                    "runtime_event_count_in_supplied_window": 42,
+                    "static_callers": 1, "calls": ["_wilder_rsi_series"],
+                }],
+            },
+        }
+        with patch.object(issue_commands, "recent_purpose_inventories", return_value=[stored]):
+            reply = issue_commands._reply_for_command("/purpose indicator_rsi")
+        self.assertIn("Calculate RSI", reply)
+        self.assertIn("Events: 42", reply)
+        self.assertIn("_wilder_rsi_series", reply)
+
     def test_health_command_summarizes_checks_without_claiming_profitability(self):
         report = {
             "status": "degraded",
