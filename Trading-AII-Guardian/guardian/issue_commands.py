@@ -10,6 +10,7 @@ from .audit_store import (
     update_improvement_proposal_status,
 )
 from .notifications import configured_chat_id, poll_telegram_updates, send_telegram
+from .health import check_health
 
 ISSUE_ID = re.compile(r"^guardian-[0-9a-f]{24}$")
 PROPOSAL_ID = re.compile(r"^guardian-proposal-[0-9a-f]{12}$")
@@ -30,8 +31,25 @@ def _reply_for_command(text: str) -> str | None:
             "/approve-test guardian-proposal-<12hex> — approve isolated testing only\n"
             "/reject-proposal guardian-proposal-<12hex> — reject the proposal\n"
             "/mode — show current mode\n"
-            "/mode observer|investigator|improvement — change Guardian operating mode"
+            "/mode observer|investigator|improvement — change Guardian operating mode\n"
+            "/health — Guardian database, trace-writer and system health summary"
         )
+    if command == "/health":
+        report = check_health()
+        checks = report.get("checks") or {}
+        lines = [f"Guardian Health: {str(report.get('status', 'unknown')).upper()}"]
+        for name, check in checks.items():
+            status = str(check.get("status", "unknown")).upper()
+            details = []
+            for key in ("queue_size", "queue_capacity", "age_seconds",
+                        "disk_free_percent", "system_memory_available_percent",
+                        "error_events_last_hour", "events_last_hour"):
+                if key in check:
+                    details.append(f"{key}={check[key]}")
+            suffix = " | " + ", ".join(details) if details else ""
+            lines.append(f"- {name}: {status}{suffix}")
+        lines.append("Health checks are observations, not proof of successful trading or signal profitability.")
+        return "\\n".join(lines)
     if command == "/mode":
         modes = {"observer", "investigator", "improvement"}
         current = get_runtime_state("guardian_mode", "observer").lower()
