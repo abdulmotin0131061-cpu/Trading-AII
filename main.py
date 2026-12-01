@@ -1,4 +1,5 @@
 import os
+import sys
 
 import json
 
@@ -35,6 +36,18 @@ from psycopg2.extras import RealDictCursor, Json
 from psycopg2.pool import ThreadedConnectionPool
 
 from flask import Flask
+
+# Optional Guardian observer. It must never control or modify trading decisions.
+_GUARDIAN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Trading-AII-Guardian")
+if _GUARDIAN_DIR not in sys.path:
+    sys.path.insert(0, _GUARDIAN_DIR)
+try:
+    from guardian.bridge import new_signal_trace_id, record_stage, data_fingerprint
+    GUARDIAN_OBSERVER_AVAILABLE = True
+except Exception as _guardian_import_error:
+    GUARDIAN_OBSERVER_AVAILABLE = False
+    print(f"Guardian observer unavailable: {type(_guardian_import_error).__name__}")
+
 
 
 
@@ -186,33 +199,25 @@ DEFAULT_WEIGHTS = {
 
 
 
-DATABASE_URL = "postgresql://neondb_owner:npg_zAq58BndVebi@ep-muddy-tooth-a7smuza8-pooler.ap-southeast-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
-
-
+# All credentials are supplied by the deployment environment; never commit secrets.
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+if not DATABASE_URL:
+    raise RuntimeError("DATABASE_URL is required; configure it in the host secret manager.")
 
 API_KEYS = [
-    "76d81f1fba224b9e88015b34fdcc7f76",
-    "5d9e7b9a4a014dd38746242410e033e0",
-    "769c447e581d4592ad14f7023db745b3",
-    "2ca49ec0c0534851b8ee88bd01858eaf",
-    "6a5adb88517744aba3a40c948404d0b9",
-    "c0bc2922d3c7486f8234dd67cd18b46a",
+    os.getenv(f"TWELVE_DATA_API_KEY_{index}", "").strip()
+    for index in range(1, 7)
 ]
+API_KEYS = [key for key in API_KEYS if key]
+if not API_KEYS:
+    raise RuntimeError("At least TWELVE_DATA_API_KEY_1 must be configured.")
 
-
-
-TELEGRAM_TOKEN = "8385011968:AAEP6CjEuUO77Llary88GI0_snxfkrHjrV0"
-
-TELEGRAM_CHAT_ID = "6793328058"
-
-
+TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
 RESULT_KEY_ENTRY = os.getenv("RESULT_KEY_ENTRY", API_KEYS[0]).strip()
-
 RESULT_KEY_EXIT = os.getenv(
-
     "RESULT_KEY_EXIT", API_KEYS[1] if len(API_KEYS) > 1 else API_KEYS[0]
-
 ).strip()
 
 
