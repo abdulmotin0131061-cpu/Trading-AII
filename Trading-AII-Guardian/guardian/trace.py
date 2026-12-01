@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from typing import Any, Iterator
 from uuid import uuid4
 
@@ -31,6 +32,12 @@ if not logger.handlers:
 _AUDIT_QUEUE: queue.Queue = queue.Queue(maxsize=2000)
 _AUDIT_WORKER_LOCK = threading.Lock()
 _AUDIT_WORKER_STARTED = False
+_AUDIT_WORKER_THREAD: threading.Thread | None = None
+_WRITER_STATS_LOCK = threading.Lock()
+_WRITER_STATS = {
+    "persisted_events": 0, "persistence_failures": 0, "dropped_events": 0,
+    "last_success_at": None, "last_error_at": None,
+}
 
 
 def _persist_worker() -> None:
@@ -40,14 +47,20 @@ def _persist_worker() -> None:
         try:
             from .audit_store import save_trace_event
             save_trace_event(payload)
+            with _WRITER_STATS_LOCK:
+                _WRITER_STATS["persisted_events"] += 1
+                _WRITER_STATS["last_success_at"] = datetime.now(timezone.utc).isoformat()
         except Exception:
+            with _WRITER_STATS_LOCK:
+                _WRITER_STATS["persistence_failures"] += 1
+                _WRITER_STATS["last_error_at"] = datetime.now(timezone.utc).isoformat()
             logger.exception("Guardian audit database write failed; local event log retained")
         finally:
             _AUDIT_QUEUE.task_done()
 
 
 def _ensure_audit_worker() -> None:
-    global _AUDIT_WORKER_STARTED
+    global _AUDIT_WORKER_STARTED, _AUDIT_WORKER_THREAD
     if _AUDIT_WORKER_STARTED:
         return
     with _AUDIT_WORKER_LOCK:
@@ -55,6 +68,7 @@ def _ensure_audit_worker() -> None:
             return
         worker = threading.Thread(target=_persist_worker, name="guardian-audit-writer", daemon=True)
         worker.start()
+        _AUDIT_WORKER_THREAD = worker
         _AUDIT_WORKER_STARTED = True
 
 
@@ -119,6 +133,9 @@ def emit_event(event: TraceEvent) -> dict[str, Any]:
             _ensure_audit_worker()
             _AUDIT_QUEUE.put_nowait(payload)
         except queue.Full:
+            with _WRITER_STATS_LOCK:
+                _WRITER_STATS["dropped_events"] += 1
+                _WRITER_STATS["last_error_at"] = datetime.now(timezone.utc).isoformat()
             logger.error("Guardian audit queue full; event %s remains in local log only",
                          payload.get("event_id"))
         except Exception:
@@ -271,3 +288,29 @@ def trace_function(component: str):
                 _ACTIVE_TRACE_ID.reset(token)
         return wrapped
     return decorate
+
+
+
+def get_trace_writer_health() -> dict[str, Any]:
+    """Expose queue and persistence status to Guardian's own health monitor."""
+    with _WRITER_STATS_LOCK:
+        stats = dict(_WRITER_STATS)
+    thread_alive = bool(_AUDIT_WORKER_THREAD and _AUDIT_WORKER_THREAD.is_alive())
+    queue_size = _AUDIT_QUEUE.qsize()
+    queue_capacity = _AUDIT_QUEUE.maxsize
+    last_error = stats.get("last_error_at")
+    last_success = stats.get("last_success_at")
+    unresolved_error = bool(last_error and (not last_success or last_error > last_success))
+    if not settings.audit_database_url:
+        status = "not_configured"
+    elif not thread_alive and _AUDIT_WORKER_STARTED:
+        status = "error"
+    elif queue_size >= int(queue_capacity * 0.8) or unresolved_error:
+        status = "warning"
+    else:
+        status = "ok"
+    return {
+        "status": status, "worker_started": _AUDIT_WORKER_STARTED,
+        "worker_alive": thread_alive, "queue_size": queue_size,
+        "queue_capacity": queue_capacity, **stats,
+    }
