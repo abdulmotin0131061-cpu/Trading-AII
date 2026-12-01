@@ -54,3 +54,9 @@ CREATE TABLE IF NOT EXISTS guardian_code_snapshots (
     file_manifest JSONB NOT NULL,
     detected_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS guardian_runtime_state (
+    state_key TEXT PRIMARY KEY,
+    state_value TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
