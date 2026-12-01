@@ -8,7 +8,8 @@ def event(result, symbol="EUR/USD", side="BUY", when="2026-01-01T00:00:00+00:00"
         "component": "outcome.verification",
         "occurred_at": when,
         "symbol": symbol,
-        "inputs": {"side": side, "timeframe": "1min", "market_condition": "ATR_VOLATILITY_NORMAL", "volatility_state": "NORMAL",
+        "inputs": {"side": side, "timeframe": "1min", "market_condition": "ATR_VOLATILITY_NORMAL", "market_regime": "TRENDING_BULLISH",
+                   "volatility_state": "NORMAL",
                    "indicator_confidence": 72.5, "ml_status": "AVAILABLE"},
         "outputs": {"result": result, **({"net_pnl": pnl} if pnl is not None else {})},
     }
@@ -32,6 +33,7 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(report["by_timeframe"]["1min"]["verified_outcomes"], 4)
         self.assertEqual(report["by_market_condition"]["ATR_VOLATILITY_NORMAL"]["verified_outcomes"], 4)
         self.assertEqual(report["by_volatility_state"]["NORMAL"]["verified_outcomes"], 4)
+        self.assertEqual(report["by_market_regime"]["TRENDING_BULLISH"]["verified_outcomes"], 4)
         self.assertEqual(report["by_signal_score_band"]["HIGH_SCORE_60_PLUS"]["verified_outcomes"], 4)
         self.assertIn("not a calibrated win probability", report["signal_score_note"])
         self.assertEqual(report["longest_win_streak"], 1)  # DRAW breaks a streak
