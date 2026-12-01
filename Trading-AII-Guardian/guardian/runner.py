@@ -41,6 +41,16 @@ def _recent_events(hours: int = 1):
     return [r[0] for r in rows]
 
 
+def _advance_escalation_baseline(issue_id: str, issue_status: str, delivered: bool) -> None:
+    """Remember a successfully delivered repeat alert to prevent stale-evidence spam."""
+    if delivered and issue_status in {"acknowledged", "ignored"}:
+        record_issue_system_escalation(
+            issue_id,
+            "Guardian re-alerted after newer evidence or critical severity; "
+            "future non-critical escalation requires newer evidence.",
+        )
+
+
 def run_once():
     global _last_code_poll_monotonic, _last_health_poll_monotonic
     global _last_audit_db_failure_alert_monotonic
@@ -146,14 +156,7 @@ def run_once():
             delivered = send_telegram(diagnosis + f"\nIssue ID: {issue_id}")
             if not delivered:
                 release_issue_notification(issue_id)
-            elif issue_status in {"acknowledged", "ignored"}:
-                # Advance the evidence baseline after a justified escalation so
-                # the same event does not trigger repeated reminders forever.
-                record_issue_system_escalation(
-                    issue_id,
-                    "Guardian re-alerted after newer evidence or critical severity; "
-                    "future non-critical escalation requires newer evidence.",
-                )
+            _advance_escalation_baseline(issue_id, issue_status, delivered)
 
 
 def run_forever():
