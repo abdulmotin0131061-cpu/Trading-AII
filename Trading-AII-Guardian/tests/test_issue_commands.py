@@ -38,6 +38,25 @@ class IssueCommandTests(unittest.TestCase):
         }
         self.assertFalse(has_new_evidence_since_user_action(issue))
 
+    def test_mode_command_shows_safe_default_observer_mode(self):
+        with patch.object(issue_commands, "get_runtime_state", return_value="observer"):
+            reply = issue_commands._reply_for_command("/mode")
+        self.assertIn("Guardian mode: observer", reply)
+        self.assertIn("No mode can edit live code", reply)
+
+    def test_mode_command_persists_valid_mode(self):
+        with patch.object(issue_commands, "get_runtime_state", return_value="observer"), \\
+             patch.object(issue_commands, "set_runtime_state") as save:
+            reply = issue_commands._reply_for_command("/mode improvement")
+        save.assert_called_once_with("guardian_mode", "improvement")
+        self.assertIn("improvement", reply)
+
+    def test_mode_command_rejects_unknown_mode(self):
+        with patch.object(issue_commands, "set_runtime_state") as save:
+            reply = issue_commands._reply_for_command("/mode auto-trade")
+        save.assert_not_called()
+        self.assertIn("Mode সঠিক নয়", reply)
+
     def test_invalid_issue_id_is_rejected(self):
         reply = issue_commands._reply_for_command("/ack guardian-not-an-id")
         self.assertIn("সঠিক নয়", reply)
