@@ -93,7 +93,8 @@ def build_daily_report(report_day: date | None = None) -> dict[str, Any]:
             functions = inventory.get("functions", [])
             purpose_inventories.append({
                 "repository": row[0], "git_ref": row[1], "source_path": row[2],
-                "commit_sha": row[3], "updated_at": row[5],
+                "commit_sha": row[3],
+                "updated_at": row[5].isoformat() if hasattr(row[5], "isoformat") else str(row[5]),
                 "function_count": inventory.get("function_count", len(functions)),
                 "dependency_edge_count": inventory.get("dependency_edge_count", 0),
                 "ambiguous_call_count": inventory.get("ambiguous_call_count", 0),
