@@ -44,6 +44,13 @@ def build_daily_report(report_day: date | None = None) -> dict[str, Any]:
                ORDER BY last_seen_at DESC LIMIT 20""",
             (start, end),
         ).fetchall()
+        proposals = conn.execute(
+            """SELECT proposal_id, title, status, risk_level
+               FROM guardian_improvement_proposals
+               WHERE created_at >= %s AND created_at <= %s
+               ORDER BY created_at DESC LIMIT 20""",
+            (start, end),
+        ).fetchall()
         resolved_issues = conn.execute(
             """SELECT issue_id, title, severity FROM guardian_issues
                WHERE resolved_at >= %s AND resolved_at <= %s
@@ -86,7 +93,10 @@ def build_daily_report(report_day: date | None = None) -> dict[str, Any]:
             "code_changes": [{"title": row[0], "evidence": row[1]} for row in code_changes],
             "resolved_issues": [{"issue_id": row[0], "title": row[1], "severity": row[2]}
                                 for row in resolved_issues],
-            "improvement_suggestions": [],
+            "improvement_suggestions": [
+                {"proposal_id": row[0], "title": row[1], "status": row[2], "risk_level": row[3]}
+                for row in proposals
+            ],
             "tomorrow_monitoring_plan": [
                 "Continue collecting complete signal and calculation traces",
                 "Watch market-data freshness and repeated API errors",
