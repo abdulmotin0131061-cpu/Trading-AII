@@ -49,6 +49,24 @@ class HealthTests(unittest.TestCase):
         self.assertEqual(result["status"], "warning")
         self.assertEqual(result["checks"]["telegram_api"]["status"], "error")
 
+    def test_trace_writer_failure_is_exposed_in_health_report(self):
+        settings = SimpleNamespace(audit_database_url="", source_readonly_database_url="")
+        with patch.object(health, "settings", settings), \
+             patch("guardian.trace.get_trace_writer_health", return_value={
+                 "status": "error", "worker_alive": False, "queue_size": 12,
+             }):
+            report = health.check_health()
+        self.assertEqual(report["checks"]["trace_writer"]["status"], "error")
+        self.assertEqual(report["checks"]["audit_database"]["status"], "not_configured")
+
+    def test_trace_writer_failure_becomes_critical_finding(self):
+        findings = health.health_findings({
+            "checked_at": "2026-12-01T00:00:00+00:00",
+            "checks": {"trace_writer": {"status": "error", "worker_alive": False}},
+        })
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["severity"], "critical")
+
     def test_health_warning_becomes_evidence_based_issue(self):
         result = health.health_findings({
             "checked_at": "2026-12-01T00:00:00+00:00",
