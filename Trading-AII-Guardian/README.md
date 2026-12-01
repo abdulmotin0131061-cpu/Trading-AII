@@ -24,6 +24,8 @@ Implemented on the feature branch:
 - Private Telegram issue controls: /issues, /ack, /ignore, /fixed (user-reported only), and /reopen; only the configured chat can issue commands.
 - Acknowledged/ignored non-critical issues are suppressed; critical issues may be escalated again with an explanation.
 - Read-only GitHub tree/hash monitoring detects added, changed and deleted files, stores snapshots, and reports changes without modifying or deploying code.
+- Purpose/dependency inventory parses source modules, function names, docstrings, call edges and runtime-observation windows (heuristic, not semantic proof).
+- Periodic health checks cover Guardian DB, market-data freshness/errors, optional transaction-level read-only source DB access, disk space and process peak RSS.
 - Verified outcome performance analysis: WIN/LOSS/DRAW, win/loss rates, streaks, and asset/direction/timeframe/market-condition buckets when source events include those fields.
 - Conservative evidence-based checks for repeated errors, incomplete traces,
   and a low recent verified win rate (only after a minimum sample).
@@ -92,6 +94,8 @@ hidden intermediate calculations after the fact.
 - `guardian/performance.py`: outcome metrics with explicit unavailable monetary fields.
 - `guardian/code_monitor.py`: read-only GitHub source change detection.
 - `guardian/issue_commands.py`: private Telegram issue acknowledgement and feedback commands.
+- `guardian/purpose_map.py`: static module-purpose and dependency inventory.
+- `guardian/health.py`: Guardian, market-data, optional source DB and resource health checks.
 - `docs/`: trace contract and source-bot environment template.
 - `DEPLOYMENT.md`: generic worker deployment requirements.
 - `RAILWAY.md`: prepared Railway deployment plan; it does not deploy anything.
