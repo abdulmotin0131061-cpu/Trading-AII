@@ -207,7 +207,7 @@ if not DATABASE_URL:
     raise RuntimeError("DATABASE_URL is required; configure it in the host secret manager.")
 
 API_KEYS = [
-    os.getenv(f"TWELVE_DATA_API_KEY_{index}", "").strip()
+    ((os.getenv(f"TWELVE_DATA_API_KEY_{index}") or os.getenv(f"TWELVE_KEY_{index}") or "").strip())
     for index in range(1, 7)
 ]
 API_KEYS = [key for key in API_KEYS if key]
@@ -217,10 +217,11 @@ if not API_KEYS:
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
-RESULT_KEY_ENTRY = os.getenv("RESULT_KEY_ENTRY", API_KEYS[0]).strip()
+RESULT_KEY_ENTRY = (os.getenv("RESULT_KEY_ENTRY") or API_KEYS[0]).strip()
 RESULT_KEY_EXIT = os.getenv(
-    "RESULT_KEY_EXIT", API_KEYS[1] if len(API_KEYS) > 1 else API_KEYS[0]
-).strip()
+    "RESULT_KEY_EXIT"
+) or (API_KEYS[1] if len(API_KEYS) > 1 else API_KEYS[0])
+RESULT_KEY_EXIT = RESULT_KEY_EXIT.strip()
 
 
 
