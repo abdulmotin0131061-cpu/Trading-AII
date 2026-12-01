@@ -113,13 +113,24 @@ def run_walk_forward(records: list[dict[str, Any]], *, min_train: int = 50,
             if not all(math.isfinite(value) for value in vector.values()):
                 rejected += 1
                 continue
+            raw_time = record.get("start_time")
+            if isinstance(raw_time, datetime):
+                stamp = raw_time
+            else:
+                stamp = datetime.fromisoformat(str(raw_time or "").replace("Z", "+00:00"))
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            stamp = stamp.astimezone(timezone.utc)
             cleaned.append({
-                "start_time": str(record.get("start_time") or ""),
+                "start_time": stamp.isoformat(),
+                "_sort_time": stamp,
                 "result": result, "features": vector,
             })
         except (KeyError, TypeError, ValueError):
             rejected += 1
-    cleaned.sort(key=lambda row: row["start_time"])
+    cleaned.sort(key=lambda row: row["_sort_time"])
+    for row in cleaned:
+        row.pop("_sort_time", None)
     if len(cleaned) < min_train + 2:
         return {
             "status": "INSUFFICIENT_DATA", "usable_samples": len(cleaned),
