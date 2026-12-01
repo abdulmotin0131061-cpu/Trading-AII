@@ -36,6 +36,8 @@ class PurposeMonitorTests(unittest.TestCase):
         self.assertEqual(results[0]["status"], "updated")
         self.assertEqual(results[0]["function_count"], 2)
         self.assertEqual(results[0]["runtime_observed_count"], 1)
+        self.assertEqual(results[0]["runtime_observation_window_hours"], 24)
+        self.assertEqual(results[0]["runtime_event_count_in_window"], 1)
         self.assertFalse(results[0]["code_version_changed"])
         save.assert_called_once()
         self.assertEqual(save.call_args.args[:4], ("owner/repo", "main", "main.py", "commit-1"))
