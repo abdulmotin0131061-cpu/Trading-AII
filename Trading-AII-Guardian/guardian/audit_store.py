@@ -1,0 +1,122 @@
+"""Persistent PostgreSQL audit storage owned by Guardian.
+
+This module connects only to GUARDIAN_DATABASE_URL. It must never be pointed at
+the live Trading-AII database. All SQL values are parameterized.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from .config import settings
+
+logger = logging.getLogger("trading_aii_guardian.audit_store")
+_SCHEMA = Path(__file__).with_name("schema.sql")
+
+
+def _connect():
+    if not settings.audit_database_url:
+        raise RuntimeError("GUARDIAN_DATABASE_URL is not configured")
+    return psycopg.connect(settings.audit_database_url, connect_timeout=8)
+
+
+def initialize_database() -> None:
+    """Create Guardian tables in its own database; never call on the source DB."""
+    sql = _SCHEMA.read_text(encoding="utf-8")
+    with _connect() as conn:
+        conn.execute(sql)
+
+
+def save_trace_event(payload: dict[str, Any]) -> None:
+    """Persist a complete event payload plus indexed fields."""
+    occurred_at = payload.get("occurred_at")
+    if isinstance(occurred_at, str):
+        occurred_at = datetime.fromisoformat(occurred_at.replace("Z", "+00:00"))
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO guardian_trace_events
+              (event_id, trace_id, parent_event_id, occurred_at, event_type,
+               component, operation, symbol, timeframe, code_version, status,
+               duration_ms, payload)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            ON CONFLICT (event_id) DO NOTHING
+            """,
+            (
+                payload["event_id"], payload["trace_id"], payload.get("parent_event_id"),
+                occurred_at, payload["event_type"], payload["component"],
+                payload["operation"], payload.get("symbol"), payload.get("timeframe"),
+                payload.get("code_version"), payload.get("status", "unknown"),
+                payload.get("duration_ms"), Jsonb(payload),
+            ),
+        )
+
+
+def upsert_issue(
+    *, issue_id: str, fingerprint: str, title: str, severity: str,
+    status: str = "open", evidence: dict[str, Any] | None = None,
+) -> None:
+    """Create or refresh a deduplicated issue while retaining acknowledgement."""
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO guardian_issues
+              (issue_id, fingerprint, title, severity, status, evidence)
+            VALUES (%s,%s,%s,%s,%s,%s)
+            ON CONFLICT (issue_id) DO UPDATE SET
+              fingerprint=EXCLUDED.fingerprint,
+              title=EXCLUDED.title,
+              severity=EXCLUDED.severity,
+              last_seen_at=NOW(),
+              evidence=guardian_issues.evidence || EXCLUDED.evidence,
+              status=CASE WHEN guardian_issues.status='resolved'
+                          THEN 'open' ELSE guardian_issues.status END
+            """,
+            (issue_id, fingerprint, title, severity, status, Jsonb(evidence or {})),
+        )
+
+
+def update_issue_status(issue_id: str, status: str, note: str | None = None) -> None:
+    allowed = {"open", "investigating", "acknowledged", "resolved", "ignored"}
+    if status not in allowed:
+        raise ValueError(f"Unsupported issue status: {status}")
+    with _connect() as conn:
+        conn.execute(
+            """
+            UPDATE guardian_issues
+            SET status=%s,
+                acknowledged_at=CASE WHEN %s='acknowledged' THEN NOW()
+                                     ELSE acknowledged_at END,
+                resolved_at=CASE WHEN %s='resolved' THEN NOW()
+                                 WHEN %s<>'resolved' THEN NULL
+                                 ELSE resolved_at END,
+                user_decisions=CASE WHEN %s IS NULL THEN user_decisions
+                    ELSE user_decisions || jsonb_build_array(
+                      jsonb_build_object('at', NOW(), 'status', %s, 'note', %s))
+                    END,
+                last_seen_at=NOW()
+            WHERE issue_id=%s
+            """,
+            (status, status, status, status, note, status, note, issue_id),
+        )
+
+
+def recent_issues(limit: int = 50) -> list[dict[str, Any]]:
+    if not 1 <= limit <= 500:
+        raise ValueError("limit must be between 1 and 500")
+    with _connect() as conn:
+        rows = conn.execute(
+            """SELECT issue_id, fingerprint, title, severity, status,
+                      first_seen_at, last_seen_at, acknowledged_at, resolved_at, evidence
+               FROM guardian_issues ORDER BY last_seen_at DESC LIMIT %s""",
+            (limit,),
+        ).fetchall()
+    keys = ("issue_id", "fingerprint", "title", "severity", "status",
+            "first_seen_at", "last_seen_at", "acknowledged_at", "resolved_at", "evidence")
+    return [dict(zip(keys, row)) for row in rows]
