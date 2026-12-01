@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS guardian_daily_reports (
     report_date DATE PRIMARY KEY,
     timezone TEXT NOT NULL DEFAULT 'Asia/Dhaka',
     generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    telegram_sent_at TIMESTAMPTZ NULL,
+    delivery_attempts INTEGER NOT NULL DEFAULT 0,
     report JSONB NOT NULL
 );
 
@@ -63,3 +65,6 @@ CREATE TABLE IF NOT EXISTS guardian_runtime_state (
 );
 
 ALTER TABLE guardian_issues ADD COLUMN IF NOT EXISTS user_reported_fixed_at TIMESTAMPTZ NULL;
+
+ALTER TABLE guardian_daily_reports ADD COLUMN IF NOT EXISTS telegram_sent_at TIMESTAMPTZ NULL;
+ALTER TABLE guardian_daily_reports ADD COLUMN IF NOT EXISTS delivery_attempts INTEGER NOT NULL DEFAULT 0;
