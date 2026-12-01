@@ -1986,29 +1986,43 @@ def indicator_bollinger(df):
 
 
     if price <= lower and price >= prev_price:
-
+        _guardian_formula_trace("indicator.bollinger", "lower_band_recovery_decision",
+            inputs={"price": price, "lower_band": lower, "previous_price": prev_price},
+            decision={"signal": "BUY", "accepted": True})
         return _opinion("BUY", 0.82, "Lower Bollinger touch with bullish reaction"), upper, lower, position
 
 
 
     if price >= upper and price <= prev_price:
-
+        _guardian_formula_trace("indicator.bollinger", "upper_band_rejection_decision",
+            inputs={"price": price, "upper_band": upper, "previous_price": prev_price},
+            decision={"signal": "SELL", "accepted": True})
         return _opinion("SELL", 0.82, "Upper Bollinger touch with bearish reaction"), upper, lower, position
 
 
 
     if position > 0.80 and price > prev_price and price > m:
-
+        _guardian_formula_trace("indicator.bollinger", "upper_half_momentum_decision",
+            inputs={"position": position, "price": price, "previous_price": prev_price,
+                    "middle_band": m},
+            decision={"signal": "BUY", "accepted": True})
         return _opinion("BUY", 0.55, "Upper-half Bollinger momentum"), upper, lower, position
 
 
 
     if position < 0.20 and price < prev_price and price < m:
-
+        _guardian_formula_trace("indicator.bollinger", "lower_half_momentum_decision",
+            inputs={"position": position, "price": price, "previous_price": prev_price,
+                    "middle_band": m},
+            decision={"signal": "SELL", "accepted": True})
         return _opinion("SELL", 0.55, "Lower-half Bollinger momentum"), upper, lower, position
 
 
 
+    _guardian_formula_trace("indicator.bollinger", "no_bollinger_rule_matched",
+        inputs={"position": position, "price": price, "previous_price": prev_price,
+                "middle_band": m, "upper_band": upper, "lower_band": lower},
+        decision={"signal": "HOLD", "accepted": False})
     return _opinion("HOLD", 0.0, "Bollinger position not decisive"), upper, lower, position
 
 
@@ -2318,17 +2332,26 @@ def indicator_vwap(df):
                        "weighted_price_sum": float((typical * volume).sum())},
         outputs={"vwap": vwap, "latest_price": price, "relative_distance": distance})
     if price > vwap:
-
-        return _opinion("BUY", min(1.0, 0.60 + abs(distance) * 20), "Price above VWAP"), vwap, distance
+        strength = min(1.0, 0.60 + abs(distance) * 20)
+        _guardian_formula_trace("indicator.vwap", "price_above_vwap_decision",
+            inputs={"price": price, "vwap": vwap, "relative_distance": distance},
+            intermediates={"strength": strength}, decision={"signal": "BUY", "accepted": True})
+        return _opinion("BUY", strength, "Price above VWAP"), vwap, distance
 
 
 
     if price < vwap:
+        strength = min(1.0, 0.60 + abs(distance) * 20)
+        _guardian_formula_trace("indicator.vwap", "price_below_vwap_decision",
+            inputs={"price": price, "vwap": vwap, "relative_distance": distance},
+            intermediates={"strength": strength}, decision={"signal": "SELL", "accepted": True})
+        return _opinion("SELL", strength, "Price below VWAP"), vwap, distance
 
-        return _opinion("SELL", min(1.0, 0.60 + abs(distance) * 20), "Price below VWAP"), vwap, distance
 
 
-
+    _guardian_formula_trace("indicator.vwap", "price_at_vwap_decision",
+        inputs={"price": price, "vwap": vwap, "relative_distance": distance},
+        decision={"signal": "HOLD", "accepted": False})
     return _opinion("HOLD", 0.0, "Price at VWAP"), vwap, distance
 
 
