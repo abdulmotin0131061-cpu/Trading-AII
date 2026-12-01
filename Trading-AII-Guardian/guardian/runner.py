@@ -63,7 +63,7 @@ def run_once():
             diagnosis = format_diagnosis(finding)
             if issue_status in {"acknowledged", "ignored", "user_reported_fixed"}:
                 diagnosis += (
-                    "\\n\\nএই সমস্যাটি আগে তোমাকে জানানো/তোমার দ্বারা acknowledge করা হয়েছিল। "
+                    "\n\nএই সমস্যাটি আগে তোমাকে জানানো/তোমার দ্বারা acknowledge করা হয়েছিল। "
                     "নতুন পর্যবেক্ষণে Critical Risk থাকায় আবার জানাচ্ছি।"
                 )
             ai_hypotheses = analyze_issue_with_llm(finding)
