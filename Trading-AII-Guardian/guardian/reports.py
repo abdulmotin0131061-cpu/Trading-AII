@@ -4,7 +4,7 @@ from datetime import datetime, date
 from zoneinfo import ZoneInfo
 from typing import Any
 from psycopg.types.json import Jsonb
-from .audit_store import _connect
+from .audit_store import _connect, mark_daily_report_sent
 from .notifications import send_telegram
 from .performance import analyze_verified_outcomes
 
@@ -83,4 +83,7 @@ def send_daily_report(report: dict[str, Any]) -> bool:
         f"Issues: {report['issue_counts']}\n"
         f"Top errors: {report['top_errors']}"
     )
-    return send_telegram(text)
+    delivered = send_telegram(text)
+    if delivered:
+        mark_daily_report_sent(report["date"])
+    return delivered
