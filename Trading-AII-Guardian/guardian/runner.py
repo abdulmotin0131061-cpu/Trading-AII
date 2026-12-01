@@ -25,6 +25,7 @@ TZ = ZoneInfo("Asia/Dhaka")
 logger = logging.getLogger("trading_aii_guardian.runner")
 _last_code_poll_monotonic = 0.0
 _last_health_poll_monotonic = 0.0
+_last_audit_db_failure_alert_monotonic = 0.0
 
 
 def _recent_events(hours: int = 1):
@@ -40,6 +41,7 @@ def _recent_events(hours: int = 1):
 
 def run_once():
     global _last_code_poll_monotonic, _last_health_poll_monotonic
+    global _last_audit_db_failure_alert_monotonic
     now_monotonic = time.monotonic()
     findings = []
     if now_monotonic - _last_health_poll_monotonic >= 300:
@@ -54,6 +56,17 @@ def run_once():
                 status="ok",
             )
             findings.extend(health_findings(health_report))
+            audit_status = (health_report.get("checks", {}).get("audit_database", {}) or {}).get("status")
+            if audit_status == "error":
+                if now_monotonic - _last_audit_db_failure_alert_monotonic >= 3600:
+                    sent = send_telegram(
+                        "CRITICAL: Trading-AII Guardian cannot reach its own audit database. "
+                        "Monitoring data may not be persisted. The live signal bot is not modified."
+                    )
+                    if sent:
+                        _last_audit_db_failure_alert_monotonic = now_monotonic
+            else:
+                _last_audit_db_failure_alert_monotonic = 0.0
         except Exception:
             logger.exception("Guardian health check failed")
     events = _recent_events()
