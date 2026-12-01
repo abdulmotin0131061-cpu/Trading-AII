@@ -50,9 +50,9 @@ class GuardianBridgeTests(unittest.TestCase):
 
         events = [call.args[0] for call in emit.call_args_list]
         self.assertEqual(len(events), 2)
-        self.assertEqual(events[0].trace_id, "trace-correlation-id")
-        self.assertEqual(events[1].trace_id, "trace-correlation-id")
-        self.assertEqual(events[1].inputs["api_key"], "[REDACTED]")
+        self.assertTrue(all(event.trace_id == "trace-correlation-id" for event in events))
+        inner_event = next(event for event in events if event.component == "test.inner")
+        self.assertEqual(inner_event.inputs["api_key"], "[REDACTED]")
 
     def test_record_stage_is_observational(self):
         with patch("guardian.bridge.emit_event") as emit:
