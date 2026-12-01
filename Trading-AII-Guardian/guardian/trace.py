@@ -36,20 +36,33 @@ def _safe_value(value: Any) -> Any:
 
 
 def emit_event(event: TraceEvent) -> dict[str, Any]:
-    """Emit one structured JSON event. Persistence is added in the next phase."""
+    """Log every event locally and persist it when Guardian DB is configured.
+
+    Database failure never changes the source bot's calculation result. The
+    local structured log remains available for later recovery/inspection.
+    """
     payload = _safe_value(event.to_dict())
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    if len(encoded.encode("utf-8")) > settings.trace_payload_limit:
+    original_bytes = len(encoded.encode("utf-8"))
+    if original_bytes > settings.trace_payload_limit:
+        # Do not silently pretend a truncated calculation is complete.
         payload["metadata"] = {
             **payload.get("metadata", {}),
             "payload_truncated": True,
-            "original_bytes": len(encoded.encode("utf-8")),
+            "original_bytes": original_bytes,
+            "trace_completeness": "INCOMPLETE",
         }
         payload["inputs"] = {"omitted": "payload limit exceeded; attach immutable data reference"}
         payload["intermediates"] = {"omitted": "payload limit exceeded; attach immutable data reference"}
         payload["outputs"] = {"omitted": "payload limit exceeded; attach immutable data reference"}
         encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     logger.info("GUARDIAN_TRACE %s", encoded)
+    if settings.audit_database_url:
+        try:
+            from .audit_store import save_trace_event
+            save_trace_event(payload)
+        except Exception:
+            logger.exception("Guardian audit database write failed; event remains in local log")
     return payload
 
 
@@ -66,16 +79,7 @@ def trace_step(
     inputs: dict[str, Any] | None = None,
     parameters: dict[str, Any] | None = None,
 ) -> Iterator[dict[str, Any]]:
-    """Wrap one calculation; fill ctx['intermediates'] and ctx['outputs'] before exit.
-
-    Example:
-        with trace_step(component="indicator.rsi", operation="calculate",
-                        symbol="EUR/USD", inputs={"close": closes},
-                        parameters={"period": 14}) as audit:
-            audit["intermediates"]["delta"] = deltas
-            result = calculate_rsi(closes, period=14)
-            audit["outputs"]["rsi"] = result
-    """
+    """Wrap one calculation and record its actual intermediate/output values."""
     started = time.perf_counter()
     event_id = str(uuid4())
     ctx: dict[str, Any] = {"intermediates": {}, "outputs": {}, "decision": {}, "data_quality": {}}
@@ -89,29 +93,20 @@ def trace_step(
         raise
     finally:
         emit_event(TraceEvent(
-            event_type="calculation",
-            component=component,
-            operation=operation,
-            trace_id=trace_id or new_trace_id(),
-            event_id=event_id,
-            parent_event_id=parent_event_id,
-            symbol=symbol,
-            timeframe=timeframe,
-            code_version=code_version,
-            inputs=_safe_value(inputs or {}),
+            event_type="calculation", component=component, operation=operation,
+            trace_id=trace_id or new_trace_id(), event_id=event_id,
+            parent_event_id=parent_event_id, symbol=symbol, timeframe=timeframe,
+            code_version=code_version, inputs=_safe_value(inputs or {}),
             parameters=_safe_value(parameters or {}),
             intermediates=_safe_value(ctx["intermediates"]),
-            outputs=_safe_value(ctx["outputs"]),
-            decision=_safe_value(ctx["decision"]),
-            data_quality=_safe_value(ctx["data_quality"]),
-            status=status,
-            error=error,
-            duration_ms=round((time.perf_counter() - started) * 1000, 3),
+            outputs=_safe_value(ctx["outputs"]), decision=_safe_value(ctx["decision"]),
+            data_quality=_safe_value(ctx["data_quality"]), status=status,
+            error=error, duration_ms=round((time.perf_counter() - started) * 1000, 3),
         ))
 
 
 def trace_function(component: str):
-    """Decorator for coarse function entry/exit; use trace_step for detailed internals."""
+    """Coarse entry/exit decorator; use trace_step inside calculations for detail."""
     def decorate(func):
         def wrapped(*args, **kwargs):
             trace_id = kwargs.pop("_guardian_trace_id", None) or new_trace_id()
