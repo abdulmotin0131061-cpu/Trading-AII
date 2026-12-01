@@ -110,7 +110,7 @@ def health_findings(health: dict[str, Any]) -> list[dict[str, Any]]:
     findings = []
     for name, check in (health.get("checks") or {}).items():
         status = check.get("status")
-        if status in {"error", "stale"}:
+        if status in {"error", "stale", "warning"}:
             findings.append({
                 "component": f"system_health.{name}",
                 "symptom": f"{status}_health_check",
@@ -119,6 +119,7 @@ def health_findings(health: dict[str, Any]) -> list[dict[str, Any]]:
                 "evidence": {
                     **check,
                     "health_checked_at": health.get("checked_at"),
+                    "latest_event_at": health.get("checked_at", ""),
                     "confidence": "direct health-check observation; root cause not inferred",
                 },
             })
