@@ -146,6 +146,14 @@ def run_once():
             delivered = send_telegram(diagnosis + f"\nIssue ID: {issue_id}")
             if not delivered:
                 release_issue_notification(issue_id)
+            elif issue_status in {"acknowledged", "ignored"}:
+                # Advance the evidence baseline after a justified escalation so
+                # the same event does not trigger repeated reminders forever.
+                record_issue_system_escalation(
+                    issue_id,
+                    "Guardian re-alerted after newer evidence or critical severity; "
+                    "future non-critical escalation requires newer evidence.",
+                )
 
 
 def run_forever():
