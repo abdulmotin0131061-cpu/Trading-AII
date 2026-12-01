@@ -29,8 +29,8 @@ def _sigmoid(value: float) -> float:
     return 1.0 / (1.0 + math.exp(-z))
 
 
-def _fit_logistic(rows: list[dict[str, Any]], learning_rate: float = 0.05,
-                  l2: float = 0.01, iterations: int = 200):
+def _fit_logistic(rows: list[dict[str, Any]], learning_rate: float = 0.1,
+                  l2: float = 0.01, iterations: int = 300):
     width = len(FEATURE_NAMES)
     matrix = [[float(row["features"][name]) for name in FEATURE_NAMES] for row in rows]
     labels = [1.0 if row["result"] == "WIN" else 0.0 for row in rows]
@@ -96,7 +96,9 @@ def _metrics(labels: list[int], probabilities: list[float]) -> dict[str, Any]:
 
 
 def run_walk_forward(records: list[dict[str, Any]], *, min_train: int = 50,
-                     test_window: int = 20, max_folds: int = 5) -> dict[str, Any]:
+                     test_window: int = 20, max_folds: int = 5,
+                     learning_rate: float = 0.1, l2: float = 0.01,
+                     iterations: int = 300) -> dict[str, Any]:
     """Evaluate chronological expanding-window folds with train-only scaling."""
     cleaned = []
     rejected = 0
@@ -140,7 +142,8 @@ def run_walk_forward(records: list[dict[str, Any]], *, min_train: int = 50,
         if len({row["result"] for row in train_rows}) < 2:
             train_end += test_window
             continue
-        model = _fit_logistic(train_rows)
+        model = _fit_logistic(train_rows, learning_rate=learning_rate,
+                              l2=l2, iterations=iterations)
         probabilities = [_predict(row, model) for row in test_rows]
         labels = [1 if row["result"] == "WIN" else 0 for row in test_rows]
         metrics = _metrics(labels, probabilities)
@@ -168,6 +171,8 @@ def run_walk_forward(records: list[dict[str, Any]], *, min_train: int = 50,
         "evaluation_type": "EXPANDING_WINDOW_WALK_FORWARD",
         "usable_samples": len(cleaned), "rejected_rows": rejected,
         "fold_count": len(folds), "folds": folds,
+        "model_parameters": {"learning_rate": learning_rate, "l2": l2,
+                             "iterations": iterations},
         "pooled_out_of_sample_metrics": _metrics(all_labels, all_probabilities),
         "leakage_controls": {
             "chronological_sort": True,
@@ -230,9 +235,14 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=5000)
     parser.add_argument("--min-train", type=int, default=50)
     parser.add_argument("--test-window", type=int, default=20)
+    parser.add_argument("--learning-rate", type=float, default=0.1)
+    parser.add_argument("--l2", type=float, default=0.01)
+    parser.add_argument("--iterations", type=int, default=300)
     args = parser.parse_args()
     rows = fetch_readonly_training_records(args.symbol, args.side, args.timeframe, args.limit)
-    report = run_walk_forward(rows, min_train=args.min_train, test_window=args.test_window)
+    report = run_walk_forward(rows, min_train=args.min_train, test_window=args.test_window,
+                               learning_rate=args.learning_rate, l2=args.l2,
+                               iterations=args.iterations)
     report.update({"symbol": args.symbol, "side": args.side, "timeframe": args.timeframe,
                    "source": "read_only_completed_trade_history"})
     if settings.audit_database_url:
