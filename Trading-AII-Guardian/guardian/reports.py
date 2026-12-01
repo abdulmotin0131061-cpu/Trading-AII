@@ -171,6 +171,8 @@ def send_daily_report(report: dict[str, Any]) -> bool:
         f"Best/Worst asset: {perf.get('asset_leaders', {}).get('best')}/"
         f"{perf.get('asset_leaders', {}).get('worst')} "
         f"({perf.get('asset_leaders', {}).get('status')})\n"
+        f"Best/Worst ADX/SMA regime: {perf.get('market_regime_leaders', {}).get('best')}/"
+        f"{perf.get('market_regime_leaders', {}).get('worst')}\n"
         f"Best/Worst ATR volatility state: {perf.get('market_condition_leaders', {}).get('best')}/"
         f"{perf.get('market_condition_leaders', {}).get('worst')}\n"
         f"Issues: {report['issue_counts'][:8]} | Resolved: {len(report.get('resolved_issues', []))}\n"
