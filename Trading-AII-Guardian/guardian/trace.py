@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import time
 from contextlib import contextmanager
@@ -20,6 +21,7 @@ _SECRET_KEY_PARTS = ("token", "api_key", "apikey", "password", "passwd",
 _QUERY_SECRET = re.compile(
     r"(?i)([?&](?:apikey|api_key|token|password|secret)=)[^&\\s]+"
 )
+_TELEGRAM_TOKEN = re.compile(r"(?i)(bot)\\d{6,}:[A-Za-z0-9_-]{20,}")
 
 
 def _safe_value(value: Any, key: str = "") -> Any:
@@ -29,7 +31,11 @@ def _safe_value(value: Any, key: str = "") -> Any:
         return "[REDACTED]"
     if isinstance(value, str):
         return _QUERY_SECRET.sub(r"\1[REDACTED]", value)
-    if value is None or isinstance(value, (int, float, bool)):
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        if isinstance(value, float) and not math.isfinite(value):
+            return None
         return value
     if isinstance(value, dict):
         return {str(k): _safe_value(v, str(k)) for k, v in value.items()}
