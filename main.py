@@ -3747,7 +3747,8 @@ def calculate_indicators(values, symbol="EUR/USD", trace_id=None):
                 decision={"side": _opinion.get("signal") if isinstance(_opinion, dict) else None,
                           "strength": _opinion.get("strength") if isinstance(_opinion, dict) else None,
                           "reason": _opinion.get("reason") if isinstance(_opinion, dict) else None},
-                data_quality={"input_rows": int(len(df)), "closed_candle_only": True},
+                data_quality={"input_rows": int(len(df)), "closed_candle_only": True,
+                              "trace_completeness": "INCOMPLETE"},
             )
 
     opinions = {
@@ -3955,7 +3956,7 @@ def calculate_indicators(values, symbol="EUR/USD", trace_id=None):
             outputs={"side": final_side, "confidence": confidence, "tradable": tradable},
             decision={"vote_support": vote_support, "atr_state": atr_context["state"],
                       "passed": bool(tradable)},
-            data_quality={"closed_candle_count": int(len(df)), "trace_completeness": "PARTIAL_INTERMEDIATES"},
+            data_quality={"closed_candle_count": int(len(df)), "trace_completeness": "INCOMPLETE"},
         )
     return result
 
@@ -4913,8 +4914,23 @@ def fetch_and_analyze_batch(symbols_chunk, api_key):
                          data_quality={"has_values": True})
         ind = calculate_indicators(values, symbol, trace_id=trace_id)
 
-        if not ind or ind["side"] not in {"BUY", "SELL"}:
+        if not ind:
+            if GUARDIAN_OBSERVER_AVAILABLE:
+                record_stage(trace_id=trace_id, component="indicator_engine.validation",
+                             operation="analysis_rejected", symbol=symbol,
+                             inputs={"received_candles": len(values)},
+                             outputs={"candidate": None},
+                             decision={"reason": "A validation, candle-age or minimum-data gate returned no analysis; exact return gate still needs instrumentation."},
+                             data_quality={"trace_completeness": "INCOMPLETE"})
+            continue
 
+        if ind["side"] not in {"BUY", "SELL"}:
+            if GUARDIAN_OBSERVER_AVAILABLE:
+                record_stage(trace_id=trace_id, component="indicator_engine.no_direction",
+                             operation="no_directional_candidate", symbol=symbol,
+                             outputs={"side": ind.get("side"), "confidence": ind.get("confidence"),
+                                      "tradable": ind.get("tradable")},
+                             decision={"reason": "No BUY/SELL directional candidate."})
             continue
 
 
