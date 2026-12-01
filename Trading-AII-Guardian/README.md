@@ -30,7 +30,7 @@ Implemented on the feature branch:
 - Verified outcome performance analysis: WIN/LOSS/DRAW, win/loss rates, streaks, and asset/direction/timeframe/market-condition buckets when source events include those fields.
 - Conservative evidence-based checks for repeated errors, incomplete traces,
   and a low recent verified win rate (only after a minimum sample).
-- Optional OpenAI diagnosis, disabled by default.
+- Hybrid local-first diagnostics: optional Ollama model support, with cloud fallback separately opt-in; both are disabled by default.
 - Docker worker, deployment notes, unit tests, and GitHub Actions checks.
 
 **Not deployed:** no Railway service, Guardian database, or Guardian Telegram bot
@@ -98,6 +98,7 @@ hidden intermediate calculations after the fact.
 - `guardian/purpose_map.py`: static module-purpose and dependency inventory.
 - `guardian/health.py`: Guardian, market-data, optional source DB and resource health checks.
 - `guardian/watchdog.py`: independent process for detecting stale/missing worker heartbeats.
+- `guardian/llm_analysis.py`: local-first Ollama diagnostics and separately gated OpenAI fallback.
 - `guardian/root_cause.py`: trace-linked, evidence-only root-cause hypotheses.
 - `guardian/improvement_advisor.py`: evidence-gated improvement proposal plans; no automatic patch or live edit.
 - `guardian/backtest.py`: isolated chronological expanding-window ML walk-forward evaluator.
@@ -215,3 +216,17 @@ short TCP reachability probes to the configured market-data provider and (when
 configured) Telegram API. These checks do not prove provider authentication,
 API correctness, or successful Telegram message delivery. Configure
 `GUARDIAN_MARKET_DATA_HOST` when using a provider host other than Twelve Data.
+
+
+## Hybrid local/cloud diagnostic brain
+
+Set `GUARDIAN_LOCAL_LLM_ENABLED=true` and configure
+`GUARDIAN_LOCAL_LLM_MODEL` to use a locally hosted Ollama model first. The
+local endpoint defaults to `http://127.0.0.1:11434/api/generate`. If local
+inference is unavailable, Guardian does **not** send evidence to a cloud model
+unless both `GUARDIAN_LLM_ANALYSIS_ENABLED=true` and
+`GUARDIAN_LLM_CLOUD_FALLBACK_ENABLED=true` are explicitly set. Both local and
+cloud modes are disabled by default. Only allow-listed diagnostic facts are
+sent; raw candles, source code, tokens and database URLs are excluded. Local
+model quality and availability depend on the host's installed model and
+resources.
