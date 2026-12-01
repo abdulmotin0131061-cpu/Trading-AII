@@ -213,6 +213,7 @@ def fetch_readonly_training_records(symbol: str, side: str, timeframe: str,
                          row_factory=dict_row) as conn:
         with conn.transaction():
             conn.execute("SET TRANSACTION READ ONLY")
+            conn.execute("SET LOCAL statement_timeout = '15000ms'")
             conn.execute("SELECT 1").fetchone()
             rows = conn.execute(
                 """SELECT setup_features, result, start_time
