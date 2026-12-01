@@ -1,0 +1,40 @@
+import unittest
+from unittest.mock import patch
+
+from guardian import reports
+
+
+class DailyReportTests(unittest.TestCase):
+    def test_daily_report_includes_trace_writer_backlog_and_dropped_events(self):
+        report = {
+            "date": "2026-12-01",
+            "signals_created": 12,
+            "verified_trades": 10,
+            "unverified_signals": 2,
+            "verified_outcomes": {"wins": 6, "losses": 4, "draws": 0},
+            "verified_win_rate_percent": 60.0,
+            "issue_counts": [],
+            "top_errors": [],
+            "trading_performance": {},
+            "latest_system_health": {
+                "status": "warning",
+                "checks": {
+                    "trace_writer": {
+                        "status": "warning", "queue_size": 1800,
+                        "queue_capacity": 2000, "dropped_events": 3,
+                    }
+                },
+            },
+            "improvement_suggestions": [],
+            "tomorrow_monitoring_plan": [],
+        }
+        with patch.object(reports, "send_telegram", return_value=False) as send:
+            self.assertFalse(reports.send_daily_report(report))
+        message = send.call_args.args[0]
+        self.assertIn("Trace writer: warning", message)
+        self.assertIn("queue 1800/2000", message)
+        self.assertIn("dropped 3", message)
+
+
+if __name__ == "__main__":
+    unittest.main()
