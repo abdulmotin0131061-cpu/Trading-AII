@@ -5,7 +5,7 @@ import os
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-from .audit_store import initialize_database, _connect
+from .audit_store import initialize_database, _connect, claim_issue_notification, release_issue_notification
 from .analysis import analyze_recent_events, format_diagnosis
 from .issue_tracker import record_issue
 from .notifications import send_telegram
@@ -30,7 +30,10 @@ def run_once():
     events = _recent_events()
     for finding in analyze_recent_events(events):
         issue_id = record_issue(**finding)
-        send_telegram(format_diagnosis(finding) + f"\nIssue ID: {issue_id}")
+        if claim_issue_notification(issue_id, cooldown_hours=6):
+            delivered = send_telegram(format_diagnosis(finding) + f"\nIssue ID: {issue_id}")
+            if not delivered:
+                release_issue_notification(issue_id)
 
 
 def run_forever():
