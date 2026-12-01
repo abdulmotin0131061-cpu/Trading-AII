@@ -30,6 +30,28 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(report["by_asset"]["EUR/USD"]["verified_outcomes"], 4)
         self.assertEqual(report["longest_win_streak"], 1)  # DRAW breaks a streak
 
+    def test_best_worst_asset_requires_minimum_segment_sample(self):
+        events = []
+        for i in range(6):
+            events.append({
+                "component": "outcome.verification", "symbol": "EUR/USD",
+                "inputs": {"side": "BUY", "market_condition": "TRENDING"},
+                "outputs": {"result": "WIN" if i < 5 else "LOSS"},
+                "occurred_at": f"2026-01-01T00:0{i}:00Z",
+            })
+        for i in range(6):
+            events.append({
+                "component": "outcome.verification", "symbol": "GBP/USD",
+                "inputs": {"side": "SELL", "market_condition": "RANGING"},
+                "outputs": {"result": "LOSS" if i < 5 else "WIN"},
+                "occurred_at": f"2026-01-01T00:1{i}:00Z",
+            })
+        report = analyze_verified_outcomes(events)
+        self.assertEqual(report["asset_leaders"]["best"], "EUR/USD")
+        self.assertEqual(report["asset_leaders"]["worst"], "GBP/USD")
+        self.assertEqual(report["market_condition_leaders"]["best"], "TRENDING")
+        self.assertEqual(report["market_condition_leaders"]["worst"], "RANGING")
+
     def test_does_not_invent_profit_factor_or_drawdown_without_pnl(self):
         report = analyze_verified_outcomes([event("WIN"), event("LOSS")])
         self.assertIsNone(report["profit_factor"])
