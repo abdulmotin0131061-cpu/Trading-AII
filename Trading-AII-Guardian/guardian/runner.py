@@ -18,6 +18,7 @@ from .issue_commands import process_telegram_commands
 from .issue_tracker import has_new_evidence_since_user_action
 from .health import check_health, health_findings
 from .root_cause import investigate_issue
+from .improvement_advisor import build_improvement_proposal
 from .bridge import record_stage
 from .events import new_trace_id
 
@@ -89,6 +90,14 @@ def run_once():
             continue
         issue_status = current_issue["status"]
         severity = str(current_issue["severity"]).lower()
+        investigation = (
+            investigate_issue(finding, events) if severity in {"warning", "critical"} else None
+        )
+        proposal_id = None
+        if investigation:
+            proposal = build_improvement_proposal(finding, issue_id, investigation)
+            if proposal:
+                proposal_id = create_improvement_proposal(proposal)
         # Respect user decisions; re-alert only on materially newer evidence,
         # unless the issue is critical. User-reported fixes are reopened by the
         # database only when a later event timestamp is observed.
@@ -113,6 +122,11 @@ def run_once():
                 diagnosis += (
                     "\n\nএই সমস্যাটি আগে তোমাকে জানানো/তোমার দ্বারা acknowledge করা হয়েছিল। "
                     "নতুন পর্যবেক্ষণে Critical Risk থাকায় আবার জানাচ্ছি।"
+                )
+            if proposal_id:
+                diagnosis += (
+                    "\\n\\nImprovement proposal saved: " + proposal_id
+                    + "\\nApprove isolated testing only with: /approve-test " + proposal_id
                 )
             ai_hypotheses = analyze_issue_with_llm(finding)
             if ai_hypotheses:
