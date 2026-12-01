@@ -34,7 +34,7 @@ class CodeMonitorTests(unittest.TestCase):
         )), \
              patch.object(code_monitor, "fetch_repository_manifest",
                           return_value=("commit-new", current)), \
-             patch.object(code_monitor, "fetch_function_hashes", return_value={"run": "fn-new", "helper": "fn-h"}),
+             patch.object(code_monitor, "fetch_function_hashes", return_value={"run": "fn-new", "helper": "fn-h"}), \
              patch.object(code_monitor, "latest_code_snapshot", return_value=previous), \
              patch.object(code_monitor, "save_code_snapshot"):
             finding = code_monitor.check_source_changes()
