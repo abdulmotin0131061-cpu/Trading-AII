@@ -5377,6 +5377,28 @@ def check_result():
             except (TypeError, ValueError):
                 _decision_meta = {}
         _trace_id = _decision_meta.get("guardian_trace_id")
+
+        indicator_opinions = trade.get("indicator_opinions") or {}
+
+        if isinstance(indicator_opinions, str):
+
+            try:
+
+                indicator_opinions = json.loads(indicator_opinions)
+
+            except (TypeError, ValueError):
+
+                indicator_opinions = {}
+
+
+
+        if not complete_trade_and_learn(trade_id, symbol, result, entry_price, indicator_opinions, trace_id=_trace_id):
+
+            continue
+
+
+
+        # Record a verified outcome only after the source trading DB commit succeeds.
         if GUARDIAN_OBSERVER_AVAILABLE and _trace_id:
             record_stage(
                 trace_id=_trace_id, component="outcome.verification",
@@ -5396,28 +5418,9 @@ def check_result():
                 decision={"comparison": "BUY: exit>entry; SELL: exit<entry",
                           "draw_when_equal": True},
                 data_quality={"entry_observed": True, "exit_observed": True,
+                              "source_trade_commit_succeeded": True,
                               "platform_quote_mismatch_possible": True},
             )
-
-
-
-        indicator_opinions = trade.get("indicator_opinions") or {}
-
-        if isinstance(indicator_opinions, str):
-
-            try:
-
-                indicator_opinions = json.loads(indicator_opinions)
-
-            except (TypeError, ValueError):
-
-                indicator_opinions = {}
-
-
-
-        if not complete_trade_and_learn(trade_id, symbol, result, entry_price, indicator_opinions, trace_id=_trace_id):
-
-            continue
 
 
 
