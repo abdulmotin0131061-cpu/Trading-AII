@@ -234,6 +234,11 @@ def trace_function(component: str):
                 bound = None
                 inputs = {"argument_count": len(args), "keyword_names": sorted(kwargs)}
             trace_id = explicit_trace_id or _ACTIVE_TRACE_ID.get() or new_trace_id()
+            if bound is not None and "trace_id" in signature.parameters and bound.arguments.get("trace_id") is None:
+                bound.arguments["trace_id"] = trace_id
+                call_args, call_kwargs = bound.args, bound.kwargs
+            else:
+                call_args, call_kwargs = args, kwargs
             token = _ACTIVE_TRACE_ID.set(trace_id)
             try:
                 with trace_step(
@@ -242,7 +247,7 @@ def trace_function(component: str):
                     timeframe=(bound.arguments.get("timeframe") if bound else None),
                     inputs=inputs,
                 ) as ctx:
-                    result = func(*args, **kwargs)
+                    result = func(*call_args, **call_kwargs)
                     ctx["outputs"] = {"return": _trace_summary(result, "return")}
                     ctx["data_quality"] = {
                         "trace_completeness": "BOUNDARY_ONLY",
