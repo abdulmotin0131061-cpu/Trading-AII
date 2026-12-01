@@ -81,6 +81,7 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
             "side": inputs.get("side"),
             "timeframe": event.get("timeframe") or inputs.get("timeframe"),
             "market_condition": inputs.get("market_condition") or outputs.get("market_condition"),
+            "volatility_state": inputs.get("volatility_state") or outputs.get("volatility_state"),
             "signal_score": score,
             "signal_score_band": score_band,
             "ml_status": inputs.get("ml_status"),
@@ -157,6 +158,7 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
     summary["by_direction"] = _bucket(outcomes, "side")
     summary["by_timeframe"] = _bucket(outcomes, "timeframe")
     summary["by_market_condition"] = _bucket(outcomes, "market_condition")
+    summary["by_volatility_state"] = _bucket(outcomes, "volatility_state")
     summary["by_signal_score_band"] = _bucket(outcomes, "signal_score_band")
     summary["by_ml_status"] = _bucket(outcomes, "ml_status")
     summary["by_historical_evidence_status"] = _bucket(outcomes, "historical_evidence_status")
@@ -188,6 +190,7 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
         "outcomes_missing_side": sum(1 for x in outcomes if not x["side"]),
         "outcomes_missing_timestamp": sum(1 for x in outcomes if not x["occurred_at"]),
         "outcomes_missing_market_condition": sum(1 for x in outcomes if not x["market_condition"]),
+        "outcomes_missing_volatility_state": sum(1 for x in outcomes if not x["volatility_state"]),
         "outcomes_missing_signal_score": sum(1 for x in outcomes if x["signal_score"] is None),
         "monetary_return_coverage": round(sum(1 for x in pnl_values if x is not None) / len(outcomes), 4) if outcomes else 0.0,
     }
