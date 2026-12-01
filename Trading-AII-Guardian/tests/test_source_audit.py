@@ -72,6 +72,36 @@ def indicator_new(values):
         self.assertEqual(validate_trace_coverage(report, fail_on_uninstrumented=True), [])
         self.assertEqual(report["counts"]["full_intermediate_capture"], 0)
 
+    def test_market_data_request_helpers_have_explicit_formula_evidence(self):
+        source = """
+def get_market_data(symbol, api_key, outputsize=100):
+    if not api_key:
+        _guardian_formula_trace('market_data.single_request', 'missing_api_key_gate')
+        return None
+    data = _request_json(_api_url(symbol, api_key), 10)
+    values = _extract_values(data, symbol)
+    _guardian_formula_trace('market_data.single_request', 'provider_request_and_extraction',
+                            outputs={'candle_count': len(values) if values else 0})
+    return values
+
+def get_market_data_window(symbol, api_key, start_dt, end_dt):
+    data = _request_json(_api_url(symbol, api_key, start_dt, end_dt), 10)
+    values = _extract_values(data, symbol)
+    _guardian_formula_trace('market_data.window_request', 'provider_window_request_and_extraction')
+    return values
+
+def get_batch_market_data(symbols_list, api_key, outputsize=100):
+    data = _request_json('safe-url', 10)
+    result = {symbol: _extract_values(data, symbol) for symbol in symbols_list}
+    _guardian_formula_trace('market_data.batch_request', 'batch_symbol_extraction_summary',
+                            outputs={'successful_symbol_count': len(result)})
+    return result
+"""
+        report = audit_source(source)
+        self.assertEqual(report["counts"]["formula_steps_partial"], 3)
+        self.assertEqual(report["counts"]["boundary_only"], 0)
+        self.assertEqual(report["counts"]["full_intermediate_capture"], 0)
+
     def test_aggregated_helpers_are_identified(self):
         source = """
 def _recency_weight(age_days):
