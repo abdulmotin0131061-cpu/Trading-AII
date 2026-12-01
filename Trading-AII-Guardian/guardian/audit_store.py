@@ -151,3 +151,29 @@ def release_issue_notification(issue_id: str) -> None:
     """Allow retry when Telegram delivery failed."""
     with _connect() as conn:
         conn.execute("DELETE FROM guardian_notification_log WHERE issue_id=%s", (issue_id,))
+
+
+def latest_code_snapshot(repository: str, git_ref: str) -> dict[str, Any] | None:
+    """Return latest snapshot for a repository/ref from Guardian's own DB."""
+    with _connect() as conn:
+        row = conn.execute(
+            """SELECT commit_sha, file_manifest, detected_at
+               FROM guardian_code_snapshots
+               WHERE repository=%s AND git_ref=%s
+               ORDER BY detected_at DESC, snapshot_id DESC LIMIT 1""",
+            (repository, git_ref),
+        ).fetchone()
+    if not row:
+        return None
+    return {"commit_sha": row[0], "file_manifest": row[1], "detected_at": row[2]}
+
+
+def save_code_snapshot(repository: str, git_ref: str, commit_sha: str,
+                       file_manifest: dict[str, str]) -> None:
+    """Persist a successful complete source snapshot."""
+    with _connect() as conn:
+        conn.execute(
+            """INSERT INTO guardian_code_snapshots(repository, git_ref, commit_sha, file_manifest)
+               VALUES (%s, %s, %s, %s)""",
+            (repository, git_ref, commit_sha, Jsonb(file_manifest)),
+        )
