@@ -5251,8 +5251,10 @@ def check_result():
                         "ml_status": _decision_meta.get("ml_status"),
                         "historical_evidence_status": _decision_meta.get("historical_evidence_status"),
                         "market_condition": _decision_meta.get("market_condition"),
+                        "volatility_state": _decision_meta.get("volatility_state"),
                         "price_source": "Twelve Data candle open"},
-                outputs={"result": result, "market_condition": _decision_meta.get("market_condition")},
+                outputs={"result": result, "market_condition": _decision_meta.get("market_condition"),
+                         "volatility_state": _decision_meta.get("volatility_state")},
                 decision={"comparison": "BUY: exit>entry; SELL: exit<entry",
                           "draw_when_equal": True},
                 data_quality={"entry_observed": True, "exit_observed": True,
@@ -5884,7 +5886,8 @@ def run_scanner():
             "indicator_confidence": conf,
             "ml_status": ml_result.get("status"),
             "historical_evidence_status": historical.get("evidence_status"),
-            "market_condition": (best.get("atr_context") or {}).get("state", "UNKNOWN"),
+            "volatility_state": (best.get("atr_context") or {}).get("state", "UNKNOWN"),
+            "market_condition": "ATR_VOLATILITY_" + str((best.get("atr_context") or {}).get("state", "UNKNOWN")),
         },
 
         "indicators_status": {
