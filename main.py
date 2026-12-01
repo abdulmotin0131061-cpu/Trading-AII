@@ -534,8 +534,15 @@ def get_now():
 
 
 def _guardian_compact(value):
-    """Bounded numeric evidence: retain shape, range, endpoints and a fingerprint."""
+    """Recursively bound numeric evidence while retaining shapes and fingerprints."""
     try:
+        if isinstance(value, dict):
+            return {str(k): _guardian_compact(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            if len(value) > 100:
+                return {"item_count": len(value), "fingerprint": data_fingerprint(value),
+                        "trace_completeness": "HASH_ONLY"}
+            return [_guardian_compact(v) for v in value]
         if isinstance(value, pd.DataFrame):
             numeric = value.select_dtypes(include=[np.number])
             return {
