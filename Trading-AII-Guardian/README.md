@@ -31,16 +31,22 @@ has been provisioned. The draft PR is not merged.
 
 ## Calculation audit: honest coverage statement
 
-The source bot currently emits trace events for market-data batch responses,
-indicator outputs, weighted vote/decision evidence, historical evidence,
-ML prediction/training summaries, final decisions, signal persistence,
-outcome verification, and indicator-weight updates.
+The source bot currently emits explicit trace events for market-data batch
+responses, indicator outputs, weighted vote/decision evidence, historical
+evidence, ML prediction/training summaries, final decisions, signal persistence,
+outcome verification, and indicator-weight updates. A bounded function-boundary
+decorator also records inputs/outputs for selected data, candle, indicator,
+historical, ML and decision functions. Nested decorated calls share the active
+signal trace ID where one is available. Large frames/arrays are represented by
+row/element counts and SHA-256 fingerprints, not silently truncated raw values.
 
-This is **not yet a complete one-by-one calculation audit**. In particular,
-the internal intermediate values inside the RSI/ADX/ATR/EMA/MACD/Bollinger/VWAP
-formulas, feature normalization, historical candidate filtering/ranking and
-distance calculations, logistic-regression logits/gradients/updates, and some
-early-return/filter paths are not all emitted as separate trace events.
+This is **not yet a complete one-by-one calculation audit**. The boundary
+decorator captures function inputs and returned outputs, not every internal
+assignment. In particular, the intermediate values inside the RSI/ADX/ATR/EMA/
+MACD/Bollinger/VWAP formulas, feature normalization, historical candidate
+filtering/ranking and distance calculations, logistic-regression logits/
+gradients/updates, and some early-return/filter paths are not all emitted as
+separate trace events.
 Where known, the source marks the evidence `INCOMPLETE`; it must not be
 interpreted as a fully audited calculation.
 
