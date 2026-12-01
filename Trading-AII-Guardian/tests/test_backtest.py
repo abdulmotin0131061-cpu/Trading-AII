@@ -34,9 +34,9 @@ class WalkForwardTests(unittest.TestCase):
         self.assertEqual(report["status"], "COMPLETED_OUT_OF_SAMPLE_EVALUATION")
 
     def test_training_only_class_diversity_is_required(self):
-        records = [row(i, "WIN") for i in range(40)] + [row(i + 40, "LOSS") for i in range(10)]
-        report = run_walk_forward(records, min_train=20, test_window=10, max_folds=2)
-        self.assertEqual(report["status"], "COMPLETED_OUT_OF_SAMPLE_EVALUATION")
+        records = [row(i, "WIN") for i in range(80)]
+        report = run_walk_forward(records, min_train=30, test_window=10, max_folds=2)
+        self.assertEqual(report["status"], "INSUFFICIENT_CLASS_DIVERSITY")
 
 
 if __name__ == "__main__":
