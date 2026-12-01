@@ -2432,9 +2432,6 @@ def indicator_atr_context(df):
 def _normalise_feature(name, value):
 
     x = _safe_float(value, 0.0)
-
-
-
     if name == "rsi_norm":
 
         return _clamp((x - 50.0) / 50.0, -1.0, 1.0)
@@ -2464,9 +2461,6 @@ def _normalise_feature(name, value):
         return _clamp(x, 0.0, 1.0)
 
     return x
-
-
-
 
 
 # ============================================================
@@ -2602,18 +2596,16 @@ def build_setup_features(df, ind):
 
 
 
+@trace_function("historical.feature_distance")
 def _feature_distance(a, b):
 
     if not isinstance(a, dict) or not isinstance(b, dict):
-
+        _guardian_formula_trace("historical.feature_distance", "invalid_feature_inputs",
+            inputs={"left_type": type(a).__name__, "right_type": type(b).__name__},
+            decision={"accepted": False, "reason": "features must both be dictionaries"})
         return np.inf
-
-
-
     total, weight_sum = 0.0, 0.0
-
-
-
+    feature_terms = []
     for name, weight in SIMILARITY_WEIGHTS.items():
 
         av = _safe_float(a.get(name), np.nan)
@@ -2623,24 +2615,31 @@ def _feature_distance(a, b):
 
 
         if not np.isfinite(av) or not np.isfinite(bv):
-
+            feature_terms.append({"feature": name, "left": av, "right": bv,
+                                  "weight": weight, "used": False,
+                                  "reason": "non_finite_feature"})
             continue
-
-
-
-        total += weight * abs(av - bv)
-
+        absolute_difference = abs(av - bv)
+        weighted_contribution = weight * absolute_difference
+        feature_terms.append({"feature": name, "left": av, "right": bv,
+                              "weight": weight, "absolute_difference": absolute_difference,
+                              "weighted_contribution": weighted_contribution, "used": True})
+        total += weighted_contribution
         weight_sum += weight
-
-
-
     if weight_sum <= 0:
-
+        _guardian_formula_trace("historical.feature_distance", "weighted_distance_aggregation",
+            intermediates={"feature_terms": feature_terms, "weighted_sum": total, "weight_sum": weight_sum},
+            outputs={"distance": None}, decision={"accepted": False, "reason": "no_valid_features"})
         return np.inf
-
-
-
-    return total / weight_sum
+    distance = total / weight_sum
+    _guardian_formula_trace("historical.feature_distance", "weighted_distance_aggregation",
+        inputs={"left_feature_count": len(a), "right_feature_count": len(b)},
+        parameters={"similarity_weights": SIMILARITY_WEIGHTS},
+        intermediates={"feature_terms": feature_terms, "weighted_sum": total, "weight_sum": weight_sum},
+        outputs={"distance": distance},
+        decision={"threshold": HISTORICAL_DISTANCE_THRESHOLD,
+                  "within_threshold": distance <= HISTORICAL_DISTANCE_THRESHOLD})
+    return distance
 
 
 
@@ -2821,17 +2820,34 @@ def _select_top_relevant(ranked):
 
 
 
+@trace_function("historical.recency_weight")
 def _recency_weight(age_days):
+    non_negative_age = max(0.0, age_days)
+    weight = 0.5 ** (non_negative_age / HISTORICAL_RECENCY_HALF_LIFE_DAYS)
+    _guardian_formula_trace("historical.recency_weight", "half_life_decay",
+        inputs={"age_days": age_days},
+        parameters={"half_life_days": HISTORICAL_RECENCY_HALF_LIFE_DAYS, "base": 0.5},
+        intermediates={"non_negative_age_days": non_negative_age,
+                       "decay_exponent": non_negative_age / HISTORICAL_RECENCY_HALF_LIFE_DAYS},
+        outputs={"recency_weight": weight})
+    return weight
 
-    return 0.5 ** (max(0.0, age_days) / HISTORICAL_RECENCY_HALF_LIFE_DAYS)
 
 
 
 
-
+@trace_function("historical.similarity_weight")
 def _similarity_weight(distance):
-
-    return _clamp(1.0 - (distance / max(HISTORICAL_DISTANCE_THRESHOLD, 1e-9)), 0.05, 1.0)
+    denominator = max(HISTORICAL_DISTANCE_THRESHOLD, 1e-9)
+    raw_weight = 1.0 - (distance / denominator)
+    weight = _clamp(raw_weight, 0.05, 1.0)
+    _guardian_formula_trace("historical.similarity_weight", "distance_to_weight",
+        inputs={"distance": distance},
+        parameters={"distance_threshold": HISTORICAL_DISTANCE_THRESHOLD,
+                    "minimum_weight": 0.05, "maximum_weight": 1.0},
+        intermediates={"denominator": denominator, "raw_weight": raw_weight},
+        outputs={"similarity_weight": weight})
+    return weight
 
 
 
@@ -3106,11 +3122,17 @@ def find_similar_historical_setups(symbol, side, features, start_time, timeframe
 
 
 
+@trace_function("ml.sigmoid")
 def _sigmoid(z):
-
-    z = np.clip(z, -30, 30)
-
-    return 1.0 / (1.0 + np.exp(-z))
+    original_z = np.asarray(z, dtype=float)
+    clipped_z = np.clip(original_z, -30, 30)
+    result = 1.0 / (1.0 + np.exp(-clipped_z))
+    _guardian_formula_trace("ml.sigmoid", "logistic_sigmoid",
+        inputs={"logit": original_z},
+        parameters={"clip_min": -30, "clip_max": 30},
+        intermediates={"clipped_logit": clipped_z, "exp_negative_logit": np.exp(-clipped_z)},
+        outputs={"probability": result})
+    return result
 
 
 
