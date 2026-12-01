@@ -25,11 +25,16 @@ def _market_data_health(conn, now: datetime) -> dict[str, Any]:
                 "events_last_hour": int(total or 0)}
     age = max(0.0, (now - latest).total_seconds())
     stale_limit = max(30, settings.market_data_stale_seconds)
-    status = "stale" if age > stale_limit else ("warning" if errors else "ok")
+    error_count = int(errors or 0)
+    error_ratio = error_count / int(total)
+    degraded_error_rate = error_count >= 3 or (int(total) >= 5 and error_ratio >= 0.20)
+    status = "stale" if age > stale_limit else ("warning" if degraded_error_rate else "ok")
     return {
         "status": status, "latest_event_at": latest.isoformat(),
         "age_seconds": round(age, 2), "stale_threshold_seconds": stale_limit,
-        "events_last_hour": int(total), "error_events_last_hour": int(errors or 0),
+        "events_last_hour": int(total), "error_events_last_hour": error_count,
+        "error_ratio": round(error_ratio, 4),
+        "error_warning_rule": "at least 3 errors or >=20% errors when at least 5 events",
     }
 
 
