@@ -64,7 +64,8 @@ def _resource_health() -> dict[str, Any]:
     except (ImportError, OSError, ValueError):
         memory_peak_mb = None
     return {
-        "status": "ok", "disk_free_bytes": disk.free,
+        "status": "warning" if disk_free_percent is not None and disk_free_percent < 10 else "ok",
+        "disk_free_bytes": disk.free,
         "disk_free_percent": disk_free_percent,
         "process_peak_rss_mb": memory_peak_mb,
         "resource_note": "Peak RSS is process high-water mark, not live memory usage.",
