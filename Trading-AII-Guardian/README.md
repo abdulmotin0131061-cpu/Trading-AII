@@ -20,7 +20,8 @@ Implemented on the feature branch:
 - Redaction of common secret fields and API query credentials.
 - Issue fingerprinting, persistent issue status, and notification cooldowns.
 - Optional Telegram issue alerts and Asia/Dhaka daily reports, persisted in Guardian PostgreSQL.
-- Private Telegram issue/proposal controls: /issues, /ack, /ignore, /fixed (user-reported only), /reopen, /proposals, /approve-test and /reject-proposal; only the configured chat can issue commands.
+- Private Telegram issue/proposal/mode controls: /issues, /ack, /ignore, /fixed (user-reported only), /reopen, /proposals, /approve-test, /reject-proposal and /mode; only the configured chat can issue commands.
+- Three persistent operating modes: Observer (default, monitoring and alerts only), Investigator (evidence-linked analysis), and Improvement (investigation plus saved proposals). No mode can change live code, strategy or execute trades.
 - Evidence-linked root-cause hypotheses and persisted improvement proposals with explicit test plans; user approval only authorizes isolated testing, not live release.
 - Acknowledged/ignored non-critical issues are suppressed; critical issues may be escalated again with an explanation.
 - Read-only GitHub tree/hash monitoring detects added, changed and deleted files, stores snapshots, and reports changes without modifying or deploying code; selected Python files also receive AST function-body hash comparison.
@@ -230,3 +231,19 @@ cloud modes are disabled by default. Only allow-listed diagnostic facts are
 sent; raw candles, source code, tokens and database URLs are excluded. Local
 model quality and availability depend on the host's installed model and
 resources.
+
+
+## Operating modes
+
+The default is `observer`: Guardian continuously monitors and sends evidence-backed
+alerts but does not run deeper investigation or create improvement proposals.
+In the configured private Telegram chat:
+
+- `/mode` shows the current mode and descriptions.
+- `/mode observer` keeps monitoring and alerts only.
+- `/mode investigator` enables linked trace investigation and optional LLM hypotheses.
+- `/mode improvement` also saves evidence-gated improvement proposals.
+
+Mode choice is persisted in Guardian PostgreSQL. It never authorizes live code
+edits, strategy changes, trade execution, merge or deployment. The automated
+patch/test runner is still not implemented.
