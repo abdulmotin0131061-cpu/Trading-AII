@@ -44,11 +44,13 @@ _GUARDIAN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Tradin
 if _GUARDIAN_DIR not in sys.path:
     sys.path.insert(0, _GUARDIAN_DIR)
 try:
-    from guardian.bridge import new_signal_trace_id, record_stage, data_fingerprint
+    from guardian.bridge import new_signal_trace_id, record_stage, data_fingerprint, trace_function
     GUARDIAN_OBSERVER_AVAILABLE = True
 except Exception as _guardian_import_error:
     GUARDIAN_OBSERVER_AVAILABLE = False
     print(f"Guardian observer unavailable: {type(_guardian_import_error).__name__}")
+    def trace_function(_component):
+        return lambda _function: _function
 
 
 
@@ -1233,6 +1235,7 @@ def _request_json(url, timeout, retries=API_RETRIES):
 
 
 
+@trace_function("market_data.extract_values")
 def _extract_values(data, symbol):
 
     if not isinstance(data, dict):
@@ -1317,6 +1320,7 @@ def _api_url(symbol, api_key, outputsize=None, start_dt=None, end_dt=None):
 
 
 
+@trace_function("market_data.single_request")
 def get_market_data(symbol, api_key, outputsize=100):
 
     if not api_key:
@@ -1335,6 +1339,7 @@ def get_market_data(symbol, api_key, outputsize=100):
 
 
 
+@trace_function("market_data.window_request")
 def get_market_data_window(symbol, api_key, start_dt, end_dt):
 
     if not api_key:
@@ -1353,6 +1358,7 @@ def get_market_data_window(symbol, api_key, start_dt, end_dt):
 
 
 
+@trace_function("market_data.batch_request")
 def get_batch_market_data(symbols_list, api_key, outputsize=100):
 
     if not api_key or not symbols_list:
@@ -1419,6 +1425,7 @@ def _parse_candle_datetime(text):
 
 
 
+@trace_function("candles.sort")
 def _sort_values_chronologically(values):
 
     rows = {}
@@ -1441,6 +1448,7 @@ def _sort_values_chronologically(values):
 
 
 
+@trace_function("candles.closed_selection")
 def _closed_candles(values, now=None):
 
     now = now or get_now()
@@ -1471,6 +1479,7 @@ def _closed_candles(values, now=None):
 
 
 
+@trace_function("indicator.rsi.wilder_series")
 def _wilder_rsi_series(prices, period=14):
 
     deltas = prices.diff()
@@ -1503,6 +1512,7 @@ def _wilder_rsi_series(prices, period=14):
 
 
 
+@trace_function("indicator.adx.wilder_components")
 def _wilder_adx_components(df, period=14):
 
     high = df["high"].to_numpy(dtype=float)
@@ -1609,6 +1619,7 @@ def _wilder_adx_components(df, period=14):
 
 
 
+@trace_function("indicator.atr.series")
 def _atr_series(df, period=14):
 
     prev_close = df["close"].shift(1)
@@ -1643,6 +1654,7 @@ def _atr_series(df, period=14):
 
 
 
+@trace_function("indicator.trend")
 def indicator_trend(df):
 
     close = df["close"]
@@ -1721,6 +1733,7 @@ def indicator_trend(df):
 
 
 
+@trace_function("indicator.rsi")
 def indicator_rsi(df):
 
     series = _wilder_rsi_series(df["close"], 14)
@@ -1787,6 +1800,7 @@ def indicator_rsi(df):
 
 
 
+@trace_function("indicator.bollinger")
 def indicator_bollinger(df):
 
     close = df["close"]
@@ -1857,6 +1871,7 @@ def indicator_bollinger(df):
 
 
 
+@trace_function("indicator.volume")
 def indicator_volume(df):
 
     volume = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0)
@@ -1923,6 +1938,7 @@ def indicator_volume(df):
 
 
 
+@trace_function("indicator.adx")
 def indicator_adx(df):
 
     adx, plus_di, minus_di = _wilder_adx_components(df, 14)
@@ -1971,6 +1987,7 @@ def indicator_adx(df):
 
 
 
+@trace_function("indicator.ema")
 def indicator_ema(df):
 
     close = df["close"]
@@ -2021,6 +2038,7 @@ def indicator_ema(df):
 
 
 
+@trace_function("indicator.macd")
 def indicator_macd(df):
 
     close = df["close"]
@@ -2075,6 +2093,7 @@ def indicator_macd(df):
 
 
 
+@trace_function("indicator.vwap")
 def indicator_vwap(df):
 
     volume = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0)
@@ -2125,6 +2144,7 @@ def indicator_vwap(df):
 
 
 
+@trace_function("indicator.candle")
 def indicator_candle(df):
 
     if len(df) < 3:
@@ -2229,6 +2249,7 @@ def indicator_candle(df):
 
 
 
+@trace_function("indicator.atr_context")
 def indicator_atr_context(df):
 
     tr, atr = _atr_series(df, 14)
@@ -2325,6 +2346,7 @@ def _normalise_feature(name, value):
 
 
 
+@trace_function("features.setup_build")
 def build_setup_features(df, ind):
 
     close = df["close"]
@@ -2525,6 +2547,7 @@ def _feature_distance(a, b):
 
 
 
+@trace_function("historical.candidate_filter")
 def _fast_historical_filter(symbol, side, timeframe, start_time):
 
     """
@@ -2599,6 +2622,7 @@ def _fast_historical_filter(symbol, side, timeframe, start_time):
 
 
 
+@trace_function("historical.similarity_rank")
 def _rank_by_similarity(features, candidates):
 
     """Stage 3 - Feature Similarity. Only trades within the distance
@@ -2681,6 +2705,7 @@ def _similarity_weight(distance):
 
 
 
+@trace_function("historical.recency_statistics")
 def _recency_weighted_statistics(selected, now):
 
     """
@@ -2813,6 +2838,7 @@ def _classify_evidence_status(effective_sample_size):
 
 
 
+@trace_function("historical.pipeline")
 def find_similar_historical_setups(symbol, side, features, start_time, timeframe=TIMEFRAME):
 
     """
@@ -2957,6 +2983,7 @@ def _sigmoid(z):
 
 
 
+@trace_function("ml.logistic_fit")
 def _fit_logistic_regression(X, y, l2=ML_L2_REG, lr=ML_LEARNING_RATE, iterations=ML_TRAIN_ITERATIONS):
 
     """
@@ -3145,6 +3172,7 @@ def _save_ml_model(symbol, side, weights, bias, feature_names, n_samples, train_
 
 
 
+@trace_function("ml.training_data")
 def _fetch_ml_training_data(symbol, side, now):
 
     """Only trades completed strictly before `now` -- same no-lookahead
@@ -3205,6 +3233,7 @@ def _fetch_ml_training_data(symbol, side, now):
 
 
 
+@trace_function("ml.train")
 def _train_ml_model(symbol, side, now):
 
     rows = _fetch_ml_training_data(symbol, side, now)
@@ -3301,6 +3330,7 @@ _ml_train_lock = threading.Lock()
 
 
 
+@trace_function("ml.predict")
 def ml_predict(symbol, side, features):
 
     """
@@ -3417,6 +3447,7 @@ def ml_predict(symbol, side, features):
 
 
 
+@trace_function("ml.retrain_scheduler")
 def maybe_retrain_ml_models(now):
 
     """
@@ -3523,6 +3554,7 @@ def maybe_retrain_ml_models(now):
 
 
 
+@trace_function("decision.final")
 def make_final_decision(side, indicator_confidence, historical_evidence, ml_result):
 
     components = [("indicator", _clamp(indicator_confidence, 0.0, 100.0), FINAL_WEIGHT_INDICATOR)]
@@ -3607,6 +3639,7 @@ def make_final_decision(side, indicator_confidence, historical_evidence, ml_resu
 
 
 
+@trace_function("indicator.pipeline")
 def calculate_indicators(values, symbol="EUR/USD", trace_id=None):
     trace_id = trace_id or (new_signal_trace_id() if GUARDIAN_OBSERVER_AVAILABLE else None)
 
@@ -4361,6 +4394,7 @@ def claim_next_pending_trade(now):
 
 
 
+@trace_function("outcome.price_lookup")
 def get_candle_at_time(symbol, target_time, api_key, field="open"):
 
     if field not in {"open", "high", "low", "close"}:
@@ -4983,6 +5017,7 @@ def _get_scan_slot(now):
 
 
 
+@trace_function("signal.selection")
 def _choose_best_signal(results):
 
     tradable = [x for x in results if x["tradable"]]
@@ -5021,6 +5056,7 @@ def _format_opinion_line(name, opinion):
 
 
 
+@trace_function("signal.expiry")
 def _choose_expiry(confidence, atr_pct, historical):
 
     """Historical evidence only nudges expiry conservatively -- it is
