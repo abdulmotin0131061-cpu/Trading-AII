@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS guardian_issues (
     first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     acknowledged_at TIMESTAMPTZ NULL,
+    user_reported_fixed_at TIMESTAMPTZ NULL,
     resolved_at TIMESTAMPTZ NULL,
     evidence JSONB NOT NULL DEFAULT '{}'::jsonb,
     user_decisions JSONB NOT NULL DEFAULT '[]'::jsonb
@@ -60,3 +61,5 @@ CREATE TABLE IF NOT EXISTS guardian_runtime_state (
     state_value TEXT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE guardian_issues ADD COLUMN IF NOT EXISTS user_reported_fixed_at TIMESTAMPTZ NULL;
