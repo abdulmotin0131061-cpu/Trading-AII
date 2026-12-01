@@ -25,6 +25,33 @@ def analyze_recent_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "confidence": "evidence-backed pattern; root cause not yet proven",
                 },
             })
+    outcomes = [
+        e.get("outputs", {}).get("result")
+        for e in events
+        if e.get("component") == "outcome.verification"
+        and e.get("outputs", {}).get("result") in {"WIN", "LOSS", "DRAW"}
+    ]
+    decisive = [x for x in outcomes if x in {"WIN", "LOSS"}]
+    if len(decisive) >= 10:
+        wins = decisive.count("WIN")
+        win_rate = wins / len(decisive) * 100.0
+        if win_rate < 40.0:
+            issues.append({
+                "component": "strategy.performance",
+                "symptom": "low_recent_win_rate",
+                "title": "Recent verified win rate is below the monitoring threshold",
+                "severity": "warning",
+                "evidence": {
+                    "verified_decisive_outcomes": len(decisive),
+                    "wins": wins,
+                    "losses": decisive.count("LOSS"),
+                    "win_rate_percent": round(win_rate, 2),
+                    "minimum_sample": 10,
+                    "threshold_percent": 40.0,
+                    "confidence": "descriptive recent sample only; not proof of root cause",
+                },
+            })
+
     incomplete = [
         e for e in events
         if (e.get("metadata") or {}).get("trace_completeness") == "INCOMPLETE"
