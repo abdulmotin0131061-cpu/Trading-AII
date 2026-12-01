@@ -67,14 +67,19 @@ def build_daily_report(report_day: date | None = None) -> dict[str, Any]:
 
 
 def send_daily_report(report: dict[str, Any]) -> bool:
+    perf = report.get("trading_performance", {})
     text = (
         f"Trading-AII Guardian daily report — {report['date']} (Asia/Dhaka)\n"
-        f"Trace events: {report['trace_events']}\n"
-        f"Error events: {report['error_events']}\n"
-        f"Trace groups: {report['signal_or_trace_groups']}\n"
-        f"Components seen: {report['components_seen']}\n"
+        f"Trace events: {report['trace_events']} | Errors: {report['error_events']}\n"
         f"Verified outcomes: {report.get('verified_outcomes', {})}\n"
-        f"Verified win rate: {report.get('verified_win_rate_percent')}\n"
+        f"Win rate: {report.get('verified_win_rate_percent')}% | "
+        f"Longest W/L streak: {perf.get('longest_win_streak', 0)}/{perf.get('longest_loss_streak', 0)}\n"
+        f"Unit expectancy (+1/-1 assumption only): {perf.get('unit_expectancy_equal_win_loss_assumption')}\n"
+        f"Profit factor: {perf.get('profit_factor', 'Unavailable')} | "
+        f"Max drawdown: {perf.get('max_drawdown_in_recorded_pnl_units', 'Unavailable')}\n"
+        f"Monetary metrics: {perf.get('monetary_metrics_status', 'Unavailable')}\n"
+        f"True expectancy: {perf.get('expectancy_status', 'Unavailable')}\n"
+        f"Assets: {list(perf.get('by_asset', {}).keys())[:10]}\n"
         f"Issues: {report['issue_counts']}\n"
         f"Top errors: {report['top_errors']}"
     )
