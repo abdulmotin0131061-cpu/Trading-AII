@@ -3,27 +3,53 @@ name: Guardian checks
 on:
   push:
     branches: [guardian-foundation]
+    paths:
+      - "Trading-AII-Guardian/**"
+      - "main.py"
+      - ".github/workflows/guardian-checks.yml"
   pull_request:
     branches: [main]
+    paths:
+      - "Trading-AII-Guardian/**"
+      - "main.py"
+      - ".github/workflows/guardian-checks.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guardian-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   tests:
+    name: Guardian compile, tests and source audit
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: Trading-AII-Guardian
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: Trading-AII-Guardian/requirements.txt
       - name: Install Guardian dependencies
-        run: pip install -r requirements.txt
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
       - name: Compile Guardian and source bot
         run: |
           python -m compileall -q guardian
           python -m py_compile ../main.py
       - name: Run unit tests
+        env:
+          PYTHONPATH: .
         run: python -m unittest discover -s tests -v
       - name: Enforce minimum calculation trace coverage
         run: python -m guardian.source_audit ../main.py --fail-on-uninstrumented
