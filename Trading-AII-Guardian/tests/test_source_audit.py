@@ -199,6 +199,45 @@ def get_batch_market_data(symbols_list, api_key, outputsize=100):
         self.assertEqual(report["counts"]["boundary_only"], 0)
         self.assertEqual(report["counts"]["full_intermediate_capture"], 0)
 
+    def test_same_named_nested_and_class_calculations_are_not_overwritten(self):
+        source = """
+class Indicators:
+    def indicator_rsi(self, values):
+        return sum(values)
+
+    class Nested:
+        def indicator_rsi(self, values):
+            _guardian_formula_trace('nested.rsi', 'sum')
+            return sum(values)
+
+def outer():
+    def indicator_rsi(values):
+        return sum(values)
+    return indicator_rsi([1, 2])
+"""
+        report = audit_source(source)
+        matches = [x for x in report["functions"] if x["function"] == "indicator_rsi"]
+        self.assertEqual(len(matches), 3)
+        self.assertEqual(
+            {x["qualified_name"] for x in matches},
+            {"Indicators.indicator_rsi", "Indicators.Nested.indicator_rsi",
+             "outer.indicator_rsi"},
+        )
+        levels = {x["qualified_name"]: x["trace_level"] for x in matches}
+        self.assertEqual(levels["Indicators.indicator_rsi"], "NOT_INSTRUMENTED")
+        self.assertEqual(levels["Indicators.Nested.indicator_rsi"], "FORMULA_STEPS_PARTIAL")
+        self.assertEqual(levels["outer.indicator_rsi"], "NOT_INSTRUMENTED")
+
+    def test_nested_trace_call_does_not_make_parent_look_traced(self):
+        report = audit_source("""
+def indicator_parent(values):
+    def helper():
+        _guardian_formula_trace('helper', 'step')
+    return sum(values)
+""")
+        parent = next(x for x in report["functions"] if x["qualified_name"] == "indicator_parent")
+        self.assertEqual(parent["trace_level"], "NOT_INSTRUMENTED")
+
     def test_aggregated_helpers_are_identified(self):
         source = """
 def _recency_weight(age_days):
