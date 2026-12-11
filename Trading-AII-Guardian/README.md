@@ -391,9 +391,15 @@ checks them with `pg_restore --list`, and stores a SHA-256 manifest. Configure
 `GUARDIAN_BACKUP_DIR` on persistent protected storage. Commands and the manual
 recovery procedure are documented in [BACKUP_RECOVERY.md](docs/BACKUP_RECOVERY.md).
 
-This is a backup utility, not a production backup service: scheduling,
-encryption, off-site replication, and an isolated restore drill still need
-infrastructure configuration and verification. Recovery is intentionally
+An optional separate scheduler is available as
+`python -m guardian.backup_scheduler`; it is disabled by default and requires
+explicit opt-in plus a mounted persistent protected volume. It creates an
+initial backup, repeats on a bounded interval, and prunes only verified old
+archives after a successful create. See [BACKUP_RECOVERY.md](docs/BACKUP_RECOVERY.md).
+
+This remains a backup utility, not a complete production disaster-recovery
+service: encryption, off-site replication, and an isolated restore drill still
+need infrastructure configuration and verification. Recovery is intentionally
 manual and must target a separate database.
 
 
