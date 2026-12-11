@@ -41,7 +41,8 @@ class OutcomeTransactionAuditTests(unittest.TestCase):
     def test_learning_audit_marks_source_transaction_committed(self):
         body = ast.get_source_segment(self.source, self.functions["complete_trade_and_learn"])
         self.assertIn('"source_transaction_committed": True', body)
-        self.assertIn("learning_update_count=len(learning_updates)", body)
+        self.assertIn("learning_update_count=sum(int(item.get", body)
+        self.assertIn("update_attempt_count=len(learning_updates)", body)
 
     def test_guardian_trace_failure_is_non_blocking(self):
         helper = ast.get_source_segment(self.source, self.functions["_guardian_outcome_transaction_trace"])
