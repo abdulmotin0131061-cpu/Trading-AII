@@ -4878,44 +4878,54 @@ def recover_stale_result_processing():
     cutoff = get_now() - timedelta(minutes=RESULT_PROCESSING_TIMEOUT_MINUTES)
 
     try:
-
         with db_conn() as conn:
-
-            cur = conn.cursor()
-
+            cur = conn.cursor(cursor_factory=RealDictCursor)
             cur.execute(
-
                 """
-
                 UPDATE trades
-
                 SET status='PENDING_RESULT', updated_at=NOW()
-
                 WHERE status='RESULT_PROCESSING'
-
                   AND updated_at < %s
-
+                RETURNING id, symbol, final_decision_meta
                 """,
-
                 (cutoff,),
-
             )
-
-            count = cur.rowcount
-
+            recovered = cur.fetchall()
             conn.commit()
-
             cur.close()
 
-            return count
+        # Emit only after the source DB commit; missing legacy IDs remain explicitly uncorrelated.
+        if GUARDIAN_OBSERVER_AVAILABLE:
+            for row in recovered:
+                meta = row.get("final_decision_meta") or {}
+                if isinstance(meta, str):
+                    try:
+                        meta = json.loads(meta)
+                    except (TypeError, ValueError):
+                        meta = {}
+                trace_id = meta.get("guardian_trace_id") if isinstance(meta, dict) else None
+                if not trace_id:
+                    trace_id = new_signal_trace_id()
+                try:
+                    record_stage(
+                        trace_id=trace_id, component="outcome.recovery",
+                        operation="requeue_stale_result_processing",
+                        symbol=row.get("symbol"), timeframe=TIMEFRAME,
+                        inputs={"trade_id": row.get("id"),
+                                "timeout_minutes": RESULT_PROCESSING_TIMEOUT_MINUTES},
+                        outputs={"new_status": "PENDING_RESULT",
+                                 "source_transaction_committed": True},
+                        data_quality={"recovery_policy": "requeue_for_reverification",
+                                      "not_marked_completed": True},
+                        status="ok",
+                    )
+                except Exception:
+                    pass
+        return len(recovered)
 
     except Exception as exc:
-
-        print(f"Stale Result Recovery Error: {exc}")
-
+        print(f"Stale Result Recovery Error: {type(exc).__name__}")
         return 0
-
-
 
 
 
