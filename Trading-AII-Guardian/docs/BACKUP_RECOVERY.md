@@ -31,7 +31,9 @@ python -m guardian.backup prune --retention-days 30
 ```
 
 Pruning removes only old archives that pass manifest hash and PostgreSQL archive
-verification. Corrupt or unverifiable backups are retained for manual review.
+verification. Corrupt or unverifiable backups are retained for manual review. Symbolic-link
+archives, manifests, backup directories and scheduler destination paths are
+rejected or skipped; retention never follows a symlink to delete its target.
 An optional separate scheduler process is available:
 
 ```bash
