@@ -166,7 +166,7 @@ def _reply_for_command(text: str) -> str | None:
         if side not in {"BUY", "SELL"}:
             return "Side অবশ্যই BUY অথবা SELL হতে হবে।"
         try:
-            report = run_proposal_sandbox(proposal, symbol, side, timeframe)
+            report = run_source_walk_forward(symbol, side, timeframe)
         except Exception as exc:
             return (
                 "Read-only validation চালানো যায়নি। "
