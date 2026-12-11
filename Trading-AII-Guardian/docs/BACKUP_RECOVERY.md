@@ -48,8 +48,10 @@ fails. A one-off cycle can be run with
 
 The scheduler is disabled by default and must run as a separate process.
 Set `GUARDIAN_BACKUP_DIR` to an actually mounted persistent, protected volume
-before enabling it. A path such as `/data/guardian-backups` is only an example;
-the code cannot verify that the platform has mounted durable storage. An
+before enabling it. A path such as `/data/guardian-backups` is only an example. The scheduler
+requires the volume's parent directory to already exist and be writable, so a
+missing mount fails closed instead of silently creating a local directory.
+The code still cannot prove that an existing path is durable storage. An
 external scheduler (Railway cron or host cron) is also supported.
 
 ## Recovery procedure (manual, never automatic)
