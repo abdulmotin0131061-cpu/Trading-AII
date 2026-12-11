@@ -56,6 +56,8 @@ class PaperObservationTests(unittest.TestCase):
     def test_invalid_or_non_positive_prices_are_rejected(self):
         self.outcome["inputs"]["entry_price"] = 0
         self.assertIsNone(build_paper_observation(self.decision, self.outcome))
+        self.outcome["inputs"]["entry_price"] = True
+        self.assertIsNone(build_paper_observation(self.decision, self.outcome))
 
     def test_missing_or_naive_timestamp_is_rejected(self):
         self.outcome.pop("occurred_at")
@@ -126,8 +128,9 @@ class PaperObservationTests(unittest.TestCase):
         connection.execute.return_value.fetchall.return_value = [("EUR/USD", "1min", 3, 2, 1, 0, 0.3)]
         connect.return_value = connection
         report = paper_summary(30)
-        summary_query = connection.execute.call_args_list[0].args[0]
-        segment_query = connection.execute.call_args_list[1].args[0]
+        self.assertIn("REPEATABLE READ READ ONLY", connection.execute.call_args_list[0].args[0])
+        summary_query = connection.execute.call_args_list[1].args[0]
+        segment_query = connection.execute.call_args_list[2].args[0]
         self.assertIn("AVG(gross_return_percent) FILTER (WHERE result_integrity='MATCH')", summary_query)
         self.assertIn("AND result_integrity='MATCH'", segment_query)
         self.assertEqual(report["total"], 4)
