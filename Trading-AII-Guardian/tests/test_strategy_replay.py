@@ -154,5 +154,36 @@ class StrategyReplayTests(unittest.TestCase):
         self.assertEqual(len(result["intermediates"]["atr_series"]), 20)
 
 
+    def test_ml_training_enforces_market_and_strict_point_in_time_cutoff(self):
+        from guardian.strategy_replay import train_ml_point_in_time
+        now = datetime(2026, 12, 11, tzinfo=timezone.utc)
+        rows = []
+        for i in range(12):
+            rows.append({
+                "id": i, "symbol": "X", "side": "BUY", "timeframe": "1m",
+                "start_time": now - timedelta(days=i + 1),
+                "result": "WIN" if i % 2 else "LOSS",
+                "setup_features": {"f": float(i)},
+            })
+        rows.extend([
+            dict(rows[0], id=20, start_time=now, result="WIN"),
+            dict(rows[0], id=21, symbol="Y"),
+            dict(rows[0], id=22, status="PENDING"),
+            dict(rows[0], id=23, result="DRAW"),
+        ])
+        result = train_ml_point_in_time(
+            rows, symbol="X", side="BUY", timeframe="1m", decision_time=now,
+            feature_names=["f"], minimum_samples=10, iterations=5,
+        )
+        self.assertEqual(result["status"], "TRAINED")
+        self.assertEqual(result["training_samples"], 12)
+        self.assertTrue(result["point_in_time_audit"]["strict_before_cutoff_enforced"])
+        reasons = {x["id"]: x["reason"] for x in result["point_in_time_audit"]["excluded_rows"]}
+        self.assertEqual(reasons[20], "not_strictly_before_training_time")
+        self.assertEqual(reasons[21], "market_key_mismatch")
+        self.assertEqual(reasons[22], "outcome_not_completed")
+        self.assertEqual(reasons[23], "non_decisive_or_invalid_outcome")
+
+
 if __name__ == "__main__":
     unittest.main()
