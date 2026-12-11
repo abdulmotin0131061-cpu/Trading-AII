@@ -22,6 +22,19 @@ class RootCauseTests(unittest.TestCase):
         self.assertEqual(hypothesis["supporting_traces"][0]["immediately_preceding_stage"]["operation"], "request")
         self.assertEqual(result["causal_status"], "NOT_PROVEN")
 
+    def test_prior_history_is_attached_as_context_not_causal_proof(self):
+        history = {"prior_occurrence_count": 4, "prior_diagnoses": [
+            {"hypothesis_summary": "Earlier API timeout", "confidence_band": "correlation_only"}
+        ]}
+        result = investigate_issue(
+            {"component": "market_data", "symptom": "repeated_trace_errors"},
+            [{"component": "market_data", "status": "error"}],
+            prior_context=history,
+        )
+        self.assertEqual(result["historical_context"], history)
+        self.assertTrue(result["historical_context_is_not_causal_evidence"])
+        self.assertEqual(result["causal_status"], "NOT_PROVEN")
+
     def test_does_not_claim_cause_without_trace_ids(self):
         result = investigate_issue(
             {"component": "market_data", "symptom": "repeated_trace_errors"},
