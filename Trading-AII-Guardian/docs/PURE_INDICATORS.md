@@ -30,3 +30,6 @@ This is a mathematical replay primitive, not yet a full end-to-end strategy repl
 
 
 `build_setup_features_from_snapshot()` now reconstructs the source bot's 15 named setup features from closed close/volume data plus an explicitly supplied source indicator snapshot, retaining raw values and intermediate calculations. ATR is intentionally consumed from the supplied indicator snapshot because close-only input cannot recreate high/low true range. This boundary is recorded in each result; complete OHLCV-to-feature parity still requires fixtures from the original indicator pipeline.
+
+
+`train_ml_point_in_time()` adds the source model's per-symbol/side/timeframe isolation and strict `start_time < training_time` gate before fitting. It excludes pending, draw, future/equal-time, malformed-time and wrong-market rows with reasons. This prevents current/future outcome leakage at the supplied snapshot boundary; it does not prove the upstream database query or its indexes are correct.
