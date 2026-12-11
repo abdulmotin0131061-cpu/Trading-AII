@@ -3,7 +3,8 @@ from __future__ import annotations
 import hashlib, json
 from typing import Any
 from datetime import datetime, timezone, timedelta
-from .audit_store import upsert_issue, update_issue_status\nfrom .memory import record_memory_event
+from .audit_store import upsert_issue, update_issue_status
+from .memory import record_memory_event
 
 def issue_fingerprint(component: str, symptom: str, symbol: str | None = None) -> str:
     raw = "|".join((component.strip().lower(), symptom.strip().lower(), (symbol or "").strip().upper()))
