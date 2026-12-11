@@ -183,7 +183,7 @@ def check_health() -> dict[str, Any]:
                 "guardian_trace_events", "guardian_issues", "guardian_runtime_state",
                 "guardian_notification_log", "guardian_daily_reports",
                 "guardian_code_snapshots", "guardian_validation_runs",
-                "guardian_improvement_proposals", "guardian_purpose_inventories",
+                "guardian_improvement_proposals", "guardian_purpose_inventories", "guardian_paper_observations",
             ]
             table_status = {}
             for table in required_tables:
