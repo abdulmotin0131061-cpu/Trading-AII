@@ -200,6 +200,31 @@ def indicator_new(values):
             self.assertIn(required, by_name["_normalise_feature"])
 
 
+
+    def test_final_decision_traces_layer_eligibility_weights_and_no_trade_reason(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        node = next(item for item in ast.walk(tree)
+                    if isinstance(item, ast.FunctionDef) and item.name == "make_final_decision")
+        function_source = ast.get_source_segment(source, node)
+        for required in ("component_eligibility", "exclusion_reason",
+                         "weighted_numerator", "total_available_weight",
+                         "aggregation_mode", "strong_historical_evidence_veto",
+                         "combined_confidence_below_minimum", "confidence_gate_passed"):
+            self.assertIn(required, function_source)
+
+    def test_final_decision_keeps_available_evidence_renormalization_formula(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        node = next(item for item in ast.walk(tree)
+                    if isinstance(item, ast.FunctionDef) and item.name == "make_final_decision")
+        function_source = ast.get_source_segment(source, node)
+        self.assertIn("weighted_numerator / total_weight", function_source)
+        self.assertIn("indicator_fallback_no_available_weight", function_source)
+        self.assertIn('hist_status == "STRONG"', function_source)
+
     def test_ml_training_requires_persisted_model_before_reporting_trained(self):
         source_path = Path(__file__).resolve().parents[2] / "main.py"
         source = source_path.read_text(encoding="utf-8")
