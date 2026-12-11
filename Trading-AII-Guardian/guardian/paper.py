@@ -75,6 +75,8 @@ def build_paper_observation(
         (exit_price - entry) / entry * 100.0
         if side == "BUY" else (entry - exit_price) / entry * 100.0
     )
+    if not math.isfinite(gross_return):
+        return None
     occurred = outcome_event.get("occurred_at")
     if isinstance(occurred, datetime):
         occurred_at = occurred
@@ -141,8 +143,6 @@ def sync_paper_ledger(events: list[dict[str, Any]]) -> dict[str, int]:
         if not observation:
             skipped += 1
             continue
-        if observation["result_integrity"] != "MATCH":
-            mismatches += 1
         with _connect() as conn:
             row = conn.execute(
                 """INSERT INTO guardian_paper_observations
@@ -163,6 +163,8 @@ def sync_paper_ledger(events: list[dict[str, Any]]) -> dict[str, int]:
             ).fetchone()
         if row:
             inserted += 1
+            if observation["result_integrity"] != "MATCH":
+                mismatches += 1
     return {"inserted": inserted, "mismatches": mismatches, "skipped": skipped}
 
 
