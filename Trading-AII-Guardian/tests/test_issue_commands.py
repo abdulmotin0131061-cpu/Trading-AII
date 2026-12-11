@@ -54,7 +54,7 @@ class IssueCommandTests(unittest.TestCase):
 
     def test_paper_command_reports_read_only_ledger_metrics(self):
         report = {
-            "total": 12, "wins": 7, "losses": 4, "draws": 1,
+            "total": 12, "matched_total": 12, "wins": 7, "losses": 4, "draws": 1,
             "win_rate_percent": 63.64, "average_gross_return_percent": 0.12,
             "result_price_mismatches": 0,
         }
