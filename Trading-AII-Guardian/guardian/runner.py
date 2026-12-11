@@ -135,9 +135,10 @@ def run_once():
         try:
             paper_events = pending_paper_trace_events(limit=2000)
             paper_status = sync_paper_ledger(paper_events)
-            if paper_status["inserted"] or paper_status["mismatches"]:
+            if paper_status["inserted"] or paper_status["mismatches"] or paper_status["skipped"]:
                 logger.info(
-                    "Paper ledger sync: inserted=%s result_price_mismatches=%s skipped=%s",
+                    "Paper ledger sync: inserted=%s result_price_mismatches=%s "
+                    "incomplete_or_unmatched_skipped=%s",
                     paper_status["inserted"], paper_status["mismatches"], paper_status["skipped"],
                 )
         except Exception:
