@@ -100,6 +100,8 @@ def run_proposal_sandbox(
     second_hash = _canonical_hash(second)
     reproducible = first_hash == second_hash
 
+    evaluation_complete = first.get("status") == "COMPLETED_OUT_OF_SAMPLE_EVALUATION"
+    review_ready = reproducible and evaluation_complete
     report = dict(first)
     report.update({
         "evaluation_type": "APPROVED_READ_ONLY_PROPOSAL_REPLAY_SANDBOX",
@@ -112,8 +114,12 @@ def run_proposal_sandbox(
         "replay_sha256": first_hash,
         "repeat_replay_sha256": second_hash,
         "reproducible": reproducible,
-        "sandbox_status": "REPRODUCIBLE_FOR_HUMAN_REVIEW" if reproducible
-                          else "NON_REPRODUCIBLE_BLOCKED",
+        "sandbox_status": (
+            "REPRODUCIBLE_FOR_HUMAN_REVIEW" if review_ready
+            else "NON_REPRODUCIBLE_BLOCKED" if not reproducible
+            else "INSUFFICIENT_EVALUATION_BLOCKED"
+        ),
+        "evaluation_complete": evaluation_complete,
         "symbol": symbol, "side": side, "timeframe": timeframe,
         "source": "read_only_completed_trade_history",
         "safety": {
