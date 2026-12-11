@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from urllib.parse import parse_qs, unquote, urlparse
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any
@@ -33,8 +34,29 @@ def _database_url() -> str:
     return value
 
 
-def _run(command: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(command, check=True, capture_output=True, text=True, timeout=3600)
+def _pg_environment() -> dict[str, str]:
+    # Keep credentials out of process arguments and logs.
+    parsed = urlparse(_database_url())
+    if parsed.scheme not in {"postgres", "postgresql"}:
+        raise ValueError("GUARDIAN_DATABASE_URL must be a PostgreSQL URL")
+    env = os.environ.copy()
+    env.update({
+        "PGHOST": parsed.hostname or "localhost",
+        "PGPORT": str(parsed.port or 5432),
+        "PGDATABASE": unquote(parsed.path.lstrip("/")),
+        "PGUSER": unquote(parsed.username or ""),
+        "PGPASSWORD": unquote(parsed.password or ""),
+        "PGCONNECT_TIMEOUT": "10",
+    })
+    query = parse_qs(parsed.query)
+    if query.get("sslmode"):
+        env["PGSSLMODE"] = query["sslmode"][-1]
+    return env
+
+
+def _run(command: list[str], *, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(command, check=True, capture_output=True, text=True,
+                          timeout=3600, env=env)
 
 
 def _sha256(path: Path) -> str:
@@ -53,7 +75,11 @@ def create_backup(*, now: datetime | None = None) -> dict[str, Any]:
     if stamp.tzinfo is None or stamp.utcoffset() is None:
         raise ValueError("backup timestamp must be timezone-aware")
     root = _backup_dir()
-    root.mkdir(parents=True, exist_ok=True)
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        root.chmod(0o700)
+    except OSError:
+        pass
     name = f"guardian-{stamp.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}.dump"
     final_path = root / name
     if final_path.exists():
@@ -61,18 +87,25 @@ def create_backup(*, now: datetime | None = None) -> dict[str, Any]:
     fd, temporary_name = tempfile.mkstemp(prefix=".guardian-", suffix=".dump.tmp", dir=root)
     os.close(fd)
     temporary = Path(temporary_name)
-    env = os.environ.copy()
-    env["PGCONNECT_TIMEOUT"] = "10"
+    env = _pg_environment()
     try:
         _run(["pg_dump", "--format=custom", "--no-owner", "--no-acl",
-              "--file", str(temporary), _database_url()])
+              "--file", str(temporary)], env=env)
         if not temporary.is_file() or temporary.stat().st_size <= 0:
             raise RuntimeError("pg_dump produced an empty backup")
+        try:
+            temporary.chmod(0o600)
+        except OSError:
+            pass
         listing = _run(["pg_restore", "--list", str(temporary)])
         if not listing.stdout.strip():
             raise RuntimeError("pg_restore could not verify backup contents")
         digest = _sha256(temporary)
         os.replace(temporary, final_path)
+        try:
+            final_path.chmod(0o600)
+        except OSError:
+            pass
         manifest = {
             "format_version": FORMAT_VERSION,
             "created_at": stamp.astimezone(timezone.utc).isoformat(),
