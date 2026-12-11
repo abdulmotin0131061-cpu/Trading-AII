@@ -39,17 +39,20 @@ class BackupTests(unittest.TestCase):
                 "sha256": hashlib.sha256(b"original").hexdigest(),
                 "created_at": "2026-01-01T00:00:00+00:00",
             }
+            manifest["database_role"] = "guardian_only"
             archive.with_suffix(".json").write_text(json.dumps(manifest))
             archive.write_bytes(b"tampered")
             with self.assertRaisesRegex(ValueError, "size mismatch|SHA-256 mismatch"):
                 backup.verify_backup(archive)
 
-    def test_prune_keeps_recent_and_unverified_archives(self):
+    def test_prune_removes_old_verified_and_keeps_recent(self):
         with tempfile.TemporaryDirectory() as folder:
             recent = Path(folder) / "guardian-20261210T000000Z.dump"
             recent.write_bytes(b"recent")
             old = Path(folder) / "guardian-20250101T000000Z.dump"
             old.write_bytes(b"old")
+            recent.with_suffix(".json").write_text("{}")
+            old.with_suffix(".json").write_text("{}")
             with patch.object(backup, "_backup_dir", return_value=Path(folder)), \
                  patch.object(backup, "verify_backup", side_effect=[
                      {"created_at": "2025-01-01T00:00:00+00:00"},
