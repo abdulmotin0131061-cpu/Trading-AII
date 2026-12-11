@@ -177,8 +177,8 @@ def _reply_for_command(text: str) -> str | None:
         avg = report["average_gross_return_percent"]
         return (
             f"Guardian read-only Paper Ledger | Last {days} days\n"
-            f"Verified source signals: {report['total']} | WIN {report['wins']} | "
-            f"LOSS {report['losses']} | DRAW {report['draws']}\n"
+            f"Source observations: {report['total']} | Integrity matched: {report['matched_total']}\n"
+            f"MATCHED — WIN {report['wins']} | LOSS {report['losses']} | DRAW {report['draws']}\n"
             f"Decisive win rate: {rate if rate is not None else 'Unavailable'}% | "
             f"Average gross price return: {avg if avg is not None else 'Unavailable'}%\n"
             f"Price/result mismatches: {report['result_price_mismatches']}\n"
