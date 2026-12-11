@@ -74,6 +74,8 @@ def _backup_storage_health() -> dict[str, Any]:
     if not raw:
         return {"status": "error", "reason": "GUARDIAN_BACKUP_DIR is empty"}
     path = Path(raw).expanduser()
+    if path.is_symlink():
+        return {"status": "error", "reason": "backup directory must not be a symbolic link"}
     if not path.exists() or not path.is_dir():
         return {"status": "error", "reason": "backup directory is missing or not a directory"}
     if not os.access(path, os.W_OK | os.X_OK):
