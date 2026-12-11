@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -9,7 +10,7 @@ from guardian.backtest import FEATURE_NAMES
 def records():
     return [
         {
-            "start_time": f"2026-01-01T00:{i:02d}:00+00:00",
+            "start_time": (datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(minutes=i)).isoformat(),
             "result": "WIN" if i % 2 else "LOSS",
             "features": {name: float(i % 3) for name in FEATURE_NAMES},
         }
