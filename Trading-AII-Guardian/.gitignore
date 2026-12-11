@@ -9,3 +9,5 @@ venv/
 logs/
 *.log
 .coverage
+
+guardian-backups/
