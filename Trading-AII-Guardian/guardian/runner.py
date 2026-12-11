@@ -24,6 +24,7 @@ from .root_cause import investigate_issue
 from .improvement_advisor import build_improvement_proposal
 from .bridge import record_stage
 from .events import new_trace_id
+from .lifecycle_integrity import reconcile_trade_lifecycle
 
 TZ = ZoneInfo("Asia/Dhaka")
 logger = logging.getLogger("trading_aii_guardian.runner")
@@ -31,6 +32,7 @@ _last_code_poll_monotonic = 0.0
 _last_health_poll_monotonic = 0.0
 _last_purpose_poll_monotonic = 0.0
 _last_audit_db_failure_alert_monotonic = 0.0
+_last_lifecycle_poll_monotonic = 0.0
 
 
 def _recent_events(hours: int = 1):
@@ -52,6 +54,33 @@ def _advance_escalation_baseline(issue_id: str, issue_status: str, delivered: bo
             "Guardian re-alerted after newer evidence or critical severity; "
             "future non-critical escalation requires newer evidence.",
         )
+
+
+def _read_source_trade_snapshots():
+    """Read a bounded source snapshot using a read-only PostgreSQL transaction."""
+    if not settings.source_readonly_database_url:
+        return []
+    import psycopg
+    with psycopg.connect(settings.source_readonly_database_url, connect_timeout=8) as conn:
+        conn.execute("SET TRANSACTION READ ONLY")
+        rows = conn.execute(
+            """SELECT id, msg_sent, result_sent, status, result, updated_at,
+                      final_decision_meta
+               FROM trades
+               WHERE updated_at >= NOW() - INTERVAL '48 hours'
+               ORDER BY updated_at DESC LIMIT 2000"""
+        ).fetchall()
+    snapshots = []
+    for row in rows:
+        meta = row[6] if isinstance(row[6], dict) else {}
+        snapshots.append({"id": row[0], "msg_sent": row[1], "result_sent": row[2],
+                          "status": row[3], "result": row[4], "updated_at": row[5],
+                          "guardian_trace_id": meta.get("guardian_trace_id")})
+    return snapshots
+
+
+def _lifecycle_findings(events):
+    return reconcile_trade_lifecycle(_read_source_trade_snapshots(), events)
 
 
 def run_once():
@@ -93,6 +122,15 @@ def run_once():
             logger.exception("Guardian health check failed")
     events = _recent_events()
     findings.extend(analyze_recent_events(events))
+    global _last_lifecycle_poll_monotonic
+    if settings.source_readonly_database_url and (
+        now_monotonic - _last_lifecycle_poll_monotonic >= 300
+    ):
+        _last_lifecycle_poll_monotonic = now_monotonic
+        try:
+            findings.extend(_lifecycle_findings(events))
+        except Exception:
+            logger.exception("Read-only trade lifecycle reconciliation failed")
     if settings.source_github_repo and (
         now_monotonic - _last_code_poll_monotonic >= max(60, settings.code_poll_seconds)
     ):
