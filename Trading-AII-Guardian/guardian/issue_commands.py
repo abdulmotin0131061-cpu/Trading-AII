@@ -176,7 +176,7 @@ def _reply_for_command(text: str) -> str | None:
         rate = report["win_rate_percent"]
         avg = report["average_gross_return_percent"]
         segments = report.get("breakdown") or []
-        segment_lines = "\\n".join(
+        segment_lines = "\n".join(
             f"{item['symbol']} {item['timeframe']}: n={item['matched_total']} "
             f"win={item['win_rate_percent'] if item['win_rate_percent'] is not None else 'n/a'}%"
             for item in segments[:5]
@@ -188,6 +188,7 @@ def _reply_for_command(text: str) -> str | None:
             f"Decisive win rate: {rate if rate is not None else 'Unavailable'}% | "
             f"Average gross price return: {avg if avg is not None else 'Unavailable'}%\n"
             f"Price/result mismatches: {report['result_price_mismatches']}\n"
+            f"Top asset/timeframe segments:\n{segment_lines}\n"
             "কোনো broker order বা capital ব্যবহার হয়নি। Spread/fees/slippage বাদ; "
             "Twelve Data ফল broker/platform settlement থেকে আলাদা হতে পারে। এটি full strategy backtest নয়।"
         )
