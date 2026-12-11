@@ -10,7 +10,7 @@ class BackupSchedulerTests(unittest.TestCase):
         self.env = patch.dict(os.environ, {
             "GUARDIAN_BACKUP_SCHEDULER_ENABLED": "true",
             "GUARDIAN_DATABASE_URL": "postgresql://guardian:secret@localhost/db",
-            "GUARDIAN_BACKUP_DIR": "/persistent/guardian-backups",
+            "GUARDIAN_BACKUP_DIR": "/tmp/guardian-backups",
             "GUARDIAN_BACKUP_INTERVAL_HOURS": "12",
             "GUARDIAN_BACKUP_RETENTION_DAYS": "45",
             "GUARDIAN_BACKUP_RETRY_MINUTES": "10",
@@ -32,6 +32,12 @@ class BackupSchedulerTests(unittest.TestCase):
         os.environ["GUARDIAN_DATABASE_URL"] = "postgresql://guardian:secret@localhost/db"
         os.environ.pop("GUARDIAN_BACKUP_DIR")
         with self.assertRaises(RuntimeError):
+            backup_scheduler.scheduler_settings()
+
+
+    def test_scheduler_rejects_missing_volume_parent(self):
+        os.environ["GUARDIAN_BACKUP_DIR"] = "/path/that/does/not/exist/guardian-backups"
+        with self.assertRaisesRegex(RuntimeError, "volume parent is missing"):
             backup_scheduler.scheduler_settings()
 
     def test_settings_are_bounded_and_loaded(self):
