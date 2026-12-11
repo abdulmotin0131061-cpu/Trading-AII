@@ -33,3 +33,31 @@ are sourced from trusted records. Missing terms are rejected rather than guessed
 
 This module does not modify source-bot decisions, apply strategy changes, or
 execute trades.
+
+
+## Joining the virtual paper ledger safely
+
+The pure `summarize_paper_observations()` helper can join ledger observations
+to an explicit `terms_by_trace_id` mapping. Every mapping entry must provide
+stake and payout rate; optional fee and slippage basis points must also be
+explicit when non-zero. It sorts by timezone-aware `occurred_at`, excludes
+observations whose result/price integrity is not `MATCH`, and reports missing
+terms separately. If no eligible rows remain, it returns no monetary estimate.
+
+Example input shape:
+
+```python
+terms_by_trace_id = {
+    "trace-id-from-reviewed-ledger": {
+        "stake": 10.0,
+        "payout_rate": 0.82,
+        "fee": 0.0,
+        "slippage_bps": 0.0,
+    }
+}
+```
+
+This helper is intentionally not connected to Telegram `/paper` or the
+database yet: the live source schema does not provide a trusted per-trade
+stake/payout/cost record. A future integration must first add a versioned,
+auditable source for those terms and confirm their currency and broker meaning.
