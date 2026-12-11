@@ -312,6 +312,12 @@ commit. No live source code, strategy, database row, broker order, merge or
 deployment is changed. Human review is still required.
 
 
+- `guardian/economics.py` includes an isolated payout-aware calculator and a
+  pure paper-ledger join that requires explicit per-trade stake/payout terms,
+  sorts by timezone-aware outcome time, and excludes result/price mismatches.
+  It is not yet connected to live reports because those trusted terms are not
+  persisted by the source bot.
+
 ## Payout-aware economics (isolated calculator)
 
 `guardian/economics.py` now provides a pure, tested calculator for binary
