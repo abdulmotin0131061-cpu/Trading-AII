@@ -27,6 +27,7 @@ from .improvement_advisor import build_improvement_proposal
 from .bridge import record_stage
 from .events import new_trace_id
 from .lifecycle_integrity import reconcile_trade_lifecycle, reconcile_outcome_integrity
+from .paper import sync_paper_ledger
 
 TZ = ZoneInfo("Asia/Dhaka")
 logger = logging.getLogger("trading_aii_guardian.runner")
@@ -35,6 +36,7 @@ _last_health_poll_monotonic = 0.0
 _last_purpose_poll_monotonic = 0.0
 _last_audit_db_failure_alert_monotonic = 0.0
 _last_lifecycle_poll_monotonic = 0.0
+_last_paper_poll_monotonic = 0.0
 
 
 def _recent_events(hours: int = 1):
@@ -125,6 +127,19 @@ def run_once():
             logger.exception("Guardian health check failed")
     events = _recent_events()
     findings.extend(analyze_recent_events(events))
+    global _last_paper_poll_monotonic
+    if now_monotonic - _last_paper_poll_monotonic >= 300:
+        _last_paper_poll_monotonic = now_monotonic
+        try:
+            paper_events = _recent_events(hours=48)
+            paper_status = sync_paper_ledger(paper_events)
+            if paper_status["inserted"] or paper_status["mismatches"]:
+                logger.info(
+                    "Paper ledger sync: inserted=%s result_price_mismatches=%s skipped=%s",
+                    paper_status["inserted"], paper_status["mismatches"], paper_status["skipped"],
+                )
+        except Exception:
+            logger.exception("Read-only paper ledger synchronization failed")
     global _last_lifecycle_poll_monotonic
     if settings.source_readonly_database_url and (
         now_monotonic - _last_lifecycle_poll_monotonic >= 300
