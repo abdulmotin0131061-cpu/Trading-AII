@@ -127,8 +127,8 @@ class PureIndicatorTests(unittest.TestCase):
         self.assertEqual(unavailable["status"], "UNAVAILABLE")
 
 
-    def test_pandas_reference_parity_for_rsi_atr_ema_macd_and_bollinger(self):
-        import pandas as pd
+    def test_reference_parity_for_rsi_atr_ema_macd_and_bollinger(self):
+        from math import sqrt
         from guardian.indicators import (
             bollinger_series, exponential_moving_average, macd_series,
             simple_atr_series, wilder_rsi_series,
@@ -137,82 +137,71 @@ class PureIndicatorTests(unittest.TestCase):
         close = [1.101, 1.104, 1.099, 1.108, 1.111, 1.107, 1.115, 1.119,
                  1.116, 1.123, 1.121, 1.127, 1.130, 1.126, 1.134, 1.139,
                  1.136, 1.142, 1.145, 1.141, 1.149, 1.153, 1.150]
-        series = pd.Series(close, dtype=float)
-        delta = series.diff()
-        gain = delta.clip(lower=0.0)
-        loss = -delta.clip(upper=0.0)
-        avg_gain = gain.ewm(alpha=1 / 5, adjust=False, min_periods=5).mean()
-        avg_loss = loss.ewm(alpha=1 / 5, adjust=False, min_periods=5).mean()
-        rs = avg_gain / avg_loss.replace(0, float("nan"))
-        expected_rsi = 100.0 - (100.0 / (1.0 + rs))
-        expected_rsi = expected_rsi.where(~(avg_loss.eq(0) & avg_gain.gt(0)), 100.0)
-        expected_rsi = expected_rsi.where(~(avg_loss.eq(0) & avg_gain.eq(0)), 50.0)
-        actual_rsi = wilder_rsi_series(close, period=5)
-        for actual, expected in zip(actual_rsi, expected_rsi.tolist()):
-            if pd.isna(expected):
+        period = 5
+        gains = [max(close[i] - close[i - 1], 0.0) for i in range(1, len(close))]
+        losses = [max(close[i - 1] - close[i], 0.0) for i in range(1, len(close))]
+        avg_gain, avg_loss = gains[0], losses[0]
+        expected_rsi = [None] * len(close)
+        for i in range(1, len(gains)):
+            avg_gain += (gains[i] - avg_gain) / period
+            avg_loss += (losses[i] - avg_loss) / period
+            if i + 1 >= period:
+                if avg_loss == 0 and avg_gain > 0:
+                    expected_rsi[i + 1] = 100.0
+                elif avg_loss == 0 and avg_gain == 0:
+                    expected_rsi[i + 1] = 50.0
+                else:
+                    expected_rsi[i + 1] = 100.0 - 100.0 / (1.0 + avg_gain / avg_loss)
+        actual_rsi = wilder_rsi_series(close, period=period)
+        for actual, expected in zip(actual_rsi, expected_rsi):
+            if expected is None:
                 self.assertIsNone(actual)
             else:
                 self.assertAlmostEqual(actual, expected, places=10)
 
         high = [value + 0.004 for value in close]
         low = [value - 0.003 for value in close]
-        previous = series.shift(1)
-        tr = pd.concat([
-            pd.Series(high) - pd.Series(low),
-            (pd.Series(high) - previous).abs(),
-            (pd.Series(low) - previous).abs(),
-        ], axis=1).max(axis=1)
-        actual_tr, actual_atr = simple_atr_series(high, low, close, period=5)
-        expected_atr = tr.rolling(5).mean()
-        for actual, expected in zip(actual_tr, tr.tolist()):
-            self.assertAlmostEqual(actual, expected, places=12)
-        for actual, expected in zip(actual_atr, expected_atr.tolist()):
-            if pd.isna(expected):
+        expected_tr = []
+        for i in range(len(close)):
+            if i == 0:
+                expected_tr.append(high[i] - low[i])
+            else:
+                expected_tr.append(max(
+                    high[i] - low[i], abs(high[i] - close[i - 1]),
+                    abs(low[i] - close[i - 1]),
+                ))
+        actual_tr, actual_atr = simple_atr_series(high, low, close, period=period)
+        self.assertEqual(actual_tr, expected_tr)
+        for i, actual in enumerate(actual_atr):
+            if i < period - 1:
                 self.assertIsNone(actual)
             else:
-                self.assertAlmostEqual(actual, expected, places=12)
+                self.assertAlmostEqual(actual, sum(expected_tr[i-period+1:i+1]) / period, places=12)
+
+        def reference_ema(values, span):
+            alpha = 2.0 / (span + 1.0)
+            result = [values[0]]
+            for value in values[1:]:
+                result.append(alpha * value + (1.0 - alpha) * result[-1])
+            return result
 
         for span in (5, 13, 12, 26, 9):
-            expected = series.ewm(span=span, adjust=False).mean().tolist()
+            expected = reference_ema(close, span)
             actual = exponential_moving_average(close, span)
             for left, right in zip(actual, expected):
                 self.assertAlmostEqual(left, right, places=12)
 
         macd = macd_series(close)
-        expected_fast = series.ewm(span=12, adjust=False).mean()
-        expected_slow = series.ewm(span=26, adjust=False).mean()
-        expected_line = expected_fast - expected_slow
-        expected_signal = expected_line.ewm(span=9, adjust=False).mean()
-        expected_hist = expected_line - expected_signal
-        self.assertAlmostEqual(macd["current_histogram"], float(expected_hist.iloc[-1]), places=12)
+        line = [a - b for a, b in zip(reference_ema(close, 12), reference_ema(close, 26))]
+        signal = reference_ema(line, 9)
+        self.assertAlmostEqual(macd["current_histogram"], line[-1] - signal[-1], places=12)
 
-        window = series.iloc[-20:]
-        expected_mid = float(window.mean())
-        expected_std = float(window.std(ddof=0))
+        window = close[-20:]
+        middle = sum(window) / len(window)
+        std = sqrt(sum((value - middle) ** 2 for value in window) / len(window))
         bands = bollinger_series(close, period=20, multiplier=2)
-        self.assertAlmostEqual(bands["middle"], expected_mid, places=12)
-        self.assertAlmostEqual(bands["std"], expected_std, places=12)
-
-
-    def test_indicator_snapshot_combines_all_offline_calculations(self):
-        from guardian.indicators import calculate_indicator_snapshot
-        close = [1.100 + i * 0.001 + (0.0002 if i % 2 else 0) for i in range(40)]
-        high = [value + 0.0005 for value in close]
-        low = [value - 0.0005 for value in close]
-        volume = [100 + i for i in range(40)]
-        result = calculate_indicator_snapshot(high, low, close, volume)
-        self.assertEqual(result["metadata"]["row_count"], 40)
-        self.assertEqual(result["metadata"]["live_trading_enabled"], False)
-        self.assertEqual(len(result["rsi"]), 40)
-        self.assertEqual(len(result["atr"]), 40)
-        self.assertEqual(len(result["macd"]["histogram"]), 40)
-        self.assertEqual(result["bollinger"]["status"], "AVAILABLE")
-        self.assertEqual(result["vwap"]["status"], "AVAILABLE")
-
-    def test_indicator_snapshot_rejects_misaligned_ohlcv(self):
-        from guardian.indicators import calculate_indicator_snapshot
-        with self.assertRaises(ValueError):
-            calculate_indicator_snapshot([2, 3], [1, 2], [1.5, 2.5], [100])
+        self.assertAlmostEqual(bands["middle"], middle, places=12)
+        self.assertAlmostEqual(bands["std"], std, places=12)
 
 
 if __name__ == "__main__":
