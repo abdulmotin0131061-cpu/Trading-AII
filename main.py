@@ -1225,7 +1225,8 @@ def send_telegram_msg(message, trace_id=None, trade_id=None, message_type="unkno
 
                             reason=type(exc).__name__)
 
-            return False
+            # Provider outcome is ambiguous; keep the lease until expiry.
+            return None
 
 
 
@@ -5380,7 +5381,10 @@ def deliver_trade_message(trade_id, message_type, message, trace_id=None, trace_
         return False
     accepted = send_telegram_msg(message, trace_id=trace_id, trade_id=trade_id,
                                  message_type=trace_message_type or message_type)
-    if not accepted:
+    if accepted is None:
+        # Ambiguous provider outcome: retain lease until it expires.
+        return False
+    if accepted is False:
         release_message_delivery(trade_id, message_type)
         return False
     # Keep the lease after provider acceptance if the DB flag write fails.
