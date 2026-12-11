@@ -169,6 +169,25 @@ def indicator_new(values):
         ):
             self.assertIn(required, function_source)
 
+
+    def test_trend_atr_regime_and_feature_normalization_emit_formula_evidence(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        by_name = {
+            item.name: ast.get_source_segment(source, item)
+            for item in ast.walk(tree)
+            if isinstance(item, ast.FunctionDef)
+        }
+        for required in ("sma20_series", "sma50_series", "sma20_missing_count",
+                         "sma50_missing_count", "bullish_alignment", "bearish_alignment"):
+            self.assertIn(required, by_name["indicator_trend"])
+        for required in ("volatility_regime_decision", "high_volatility",
+                         "low_volatility", "normal_volatility"):
+            self.assertIn(required, by_name["indicator_atr_context"])
+        for required in ("was_clamped", "pre_clamp_value", "safe_numeric_fallback_used"):
+            self.assertIn(required, by_name["_normalise_feature"])
+
     def test_market_data_request_helpers_have_explicit_formula_evidence(self):
         source = """
 def get_market_data(symbol, api_key, outputsize=100):
