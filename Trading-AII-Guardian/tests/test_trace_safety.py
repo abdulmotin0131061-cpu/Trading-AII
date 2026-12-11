@@ -29,6 +29,16 @@ class TraceSafetyTests(unittest.TestCase):
             self.assertNotIn(secret, safe)
         self.assertIn("keep=visible", safe)
 
+    def test_redacts_plain_text_api_key_and_authorization_headers(self):
+        value = (
+            "x-api-key: header-secret Authorization: Basic dXNlcjpwYXNz "
+            "cookie: session-cookie"
+        )
+        safe = trace._safe_value(value)
+        for secret in ("header-secret", "dXNlcjpwYXNz", "session-cookie"):
+            self.assertNotIn(secret, safe)
+        self.assertIn("[REDACTED]", safe)
+
     def test_redacts_nested_cookie_and_private_key_fields(self):
         safe = trace._safe_value({
             "cookie": "session=private-cookie",
