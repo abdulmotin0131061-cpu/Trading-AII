@@ -78,10 +78,24 @@ def _reply_for_command(text: str) -> str | None:
             lines.append(
                 f"- {stamp} | {item.get('event_kind')} | "
                 f"{meta.get('component', 'n/a')} | {meta.get('severity', 'n/a')} | "
-                f"{meta.get('status', 'n/a')}"
+                f"{meta.get('status', meta.get('validation_status', meta.get('decision', 'n/a')))}"
             )
+            if meta.get("hypothesis_summary"):
+                lines.append(
+                    f"  Hypothesis (not confirmed): {meta['hypothesis_summary']} "
+                    f"[{meta.get('confidence_band', 'unknown')}]"
+                )
+            if meta.get("decision"):
+                lines.append(f"  User decision: {meta['decision']} | Proposal: {meta.get('proposal_id', 'n/a')}")
+            if meta.get("validation_status"):
+                lines.append(
+                    f"  Validation: {meta['validation_status']} | "
+                    f"{meta.get('market_symbol', 'n/a')} {meta.get('market_side', '')} "
+                    f"{meta.get('timeframe', '')} | samples={meta.get('sample_count', 'n/a')} "
+                    f"folds={meta.get('fold_count', 'n/a')} | OOS accuracy={meta.get('accuracy_percent', 'n/a')}"
+                )
         lines.append("পুরোনো একই fingerprint-এর ঘটনা একই root cause প্রমাণ করে না; প্রতিবার নতুন evidence যাচাই করতে হবে।")
-        return "\\n".join(lines)
+        return "\n".join(lines)
     if command == "/trace":
         if len(parts) < 2 or not TRACE_ID.fullmatch(parts[1]):
             return "ব্যবহার: /trace <UUID> [page] — signal message-এর Guardian Trace ID দিন।"
