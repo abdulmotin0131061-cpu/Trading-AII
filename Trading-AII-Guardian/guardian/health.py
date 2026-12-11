@@ -49,8 +49,19 @@ def _source_database_health() -> dict[str, Any]:
                 conn.execute("SET TRANSACTION READ ONLY")
                 is_read_only = conn.execute("SHOW transaction_read_only").fetchone()[0] == "on"
                 conn.execute("SELECT 1").fetchone()
-        return {"status": "ok" if is_read_only else "error",
-                "transaction_read_only": is_read_only, "query_test": "SELECT 1"}
+                required_columns = ["id", "status", "result", "updated_at",
+                                    "final_decision_meta", "msg_sent", "result_sent"]
+                found = conn.execute(
+                    """SELECT column_name FROM information_schema.columns
+                       WHERE table_schema = current_schema() AND table_name = 'trades'
+                         AND column_name = ANY(%s)""",
+                    (required_columns,),
+                ).fetchall()
+                missing = sorted(set(required_columns) - {row[0] for row in found})
+        return {"status": "ok" if is_read_only and not missing else "warning",
+                "transaction_read_only": is_read_only, "query_test": "SELECT 1",
+                "trade_table_schema": "ok" if not missing else "incomplete",
+                "missing_trade_columns": missing}
     except Exception as exc:
         return {"status": "error", "error_type": type(exc).__name__}
 
@@ -165,8 +176,27 @@ def check_health() -> dict[str, Any]:
     try:
         from .audit_store import _connect
         with _connect() as conn:
+            db_started = datetime.now(timezone.utc)
             conn.execute("SELECT 1").fetchone()
-            result["checks"]["audit_database"] = {"status": "ok"}
+            db_latency_ms = (datetime.now(timezone.utc) - db_started).total_seconds() * 1000
+            required_tables = [
+                "guardian_trace_events", "guardian_issues", "guardian_runtime_state",
+                "guardian_notification_log", "guardian_daily_reports",
+                "guardian_code_snapshots", "guardian_validation_runs",
+                "guardian_improvement_proposals", "guardian_purpose_inventories",
+            ]
+            table_status = {}
+            for table in required_tables:
+                table_status[table] = conn.execute(
+                    "SELECT to_regclass(%s) IS NOT NULL", (f"public.{table}",)
+                ).fetchone()[0]
+            missing_tables = [table for table, exists in table_status.items() if not exists]
+            result["checks"]["audit_database"] = {
+                "status": "warning" if missing_tables else "ok",
+                "query_latency_ms": round(db_latency_ms, 2),
+                "schema_status": "incomplete" if missing_tables else "ok",
+                "missing_tables": missing_tables,
+            }
             result["checks"]["market_data"] = _market_data_health(conn, now)
             result["checks"]["clock"] = _clock_health(conn, now)
     except Exception as exc:
@@ -200,7 +230,6 @@ def health_findings(health: dict[str, Any]) -> list[dict[str, Any]]:
                 "evidence": {
                     **check,
                     "health_checked_at": health.get("checked_at"),
-                    "latest_event_at": health.get("checked_at", ""),
                     "confidence": "direct health-check observation; root cause not inferred",
                 },
             })
