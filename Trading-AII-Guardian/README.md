@@ -420,3 +420,9 @@ and resumes from the remaining unledgered records after restart.
 
 The ledger is not an independent strategy backtest, and gross price return
 excludes fees, spread, slippage and settlement rules.
+
+The source inventory deliberately distinguishes formula-step traces,
+aggregated helper calculations (including numeric sanitization, clamping and
+indicator-opinion assembly), function-boundary traces, and functions that have
+no direct trace instrumentation. It never labels a function as fully captured
+based only on a boundary event.
