@@ -99,8 +99,9 @@ class PureIndicatorTests(unittest.TestCase):
         close = [(h + l) / 2 for h, l in zip(high, low)]
         adx, plus_di, minus_di = wilder_adx_components(high, low, close, period=2)
         self.assertIsNotNone(adx)
-        self.assertGreaterEqual(adx, 0)
-        self.assertGreater(plus_di, minus_di)
+        self.assertAlmostEqual(adx, 100.0, places=10)
+        self.assertAlmostEqual(plus_di, 120.0, places=10)
+        self.assertAlmostEqual(minus_di, 0.0, places=10)
 
     def test_adx_rejects_bad_series(self):
         from guardian.indicators import wilder_adx_components
@@ -123,6 +124,12 @@ class PureIndicatorTests(unittest.TestCase):
         expected = (((10 + 9 + 11) / 3) * 1 + ((13 + 11 + 12) / 3) * 3) / 4
         self.assertAlmostEqual(result["vwap"], expected)
         self.assertEqual(result["signal"], "BUY")
+
+        negative_volume = vwap_series(
+            [11, 12], [9, 10], [10, 11], [3, -1]
+        )
+        expected_negative = (((11 + 9 + 10) / 3) * 3 + ((12 + 10 + 11) / 3) * -1) / 2
+        self.assertAlmostEqual(negative_volume["vwap"], expected_negative)
         unavailable = vwap_series([2], [1], [1.5], [0])
         self.assertEqual(unavailable["status"], "UNAVAILABLE")
 
