@@ -100,7 +100,7 @@ class PureIndicatorTests(unittest.TestCase):
         adx, plus_di, minus_di = wilder_adx_components(high, low, close, period=2)
         self.assertIsNotNone(adx)
         self.assertAlmostEqual(adx, 100.0, places=10)
-        self.assertAlmostEqual(plus_di, 120.0, places=10)
+        self.assertAlmostEqual(plus_di, 75.0, places=10)
         self.assertAlmostEqual(minus_di, 0.0, places=10)
 
     def test_adx_rejects_bad_series(self):
