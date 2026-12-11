@@ -109,6 +109,7 @@ _QUERY_SECRET = re.compile(
 _TELEGRAM_TOKEN = re.compile(r"(?i)(bot)\d{6,}:[A-Za-z0-9_-]{20,}")
 _URL_CREDENTIALS = re.compile(r"(?i)([a-z][a-z0-9+.-]*://[^:/@\s]+:)[^@/\s]+(@)")
 _BEARER_TOKEN = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/-]+=*")
+_BASIC_AUTH = re.compile(r"(?i)(basic\s+)[A-Za-z0-9+/]{8,}={0,2}")
 _HEADER_SECRET = re.compile(
     r"(?i)((?:x-api-key|api-key|authorization|cookie|set-cookie)\s*[:=]\s*)[^\s,;]+"
 )
@@ -124,6 +125,7 @@ def _safe_value(value: Any, key: str = "") -> Any:
         value = _QUERY_SECRET.sub(r"\1[REDACTED]", value)
         value = _URL_CREDENTIALS.sub(r"\1[REDACTED]\2", value)
         value = _BEARER_TOKEN.sub(r"\1[REDACTED]", value)
+        value = _BASIC_AUTH.sub(r"\1[REDACTED]", value)
         return _HEADER_SECRET.sub(r"\1[REDACTED]", value)
     if value is None or isinstance(value, bool):
         return value
