@@ -1,6 +1,6 @@
 import unittest
 
-from guardian.economics import calculate_trade_net_pnl, summarize_trade_economics
+from guardian.economics import (\n    calculate_trade_net_pnl,\n    summarize_paper_observations,\n    summarize_trade_economics,\n)
 
 
 class TradeEconomicsTests(unittest.TestCase):
@@ -47,6 +47,51 @@ class TradeEconomicsTests(unittest.TestCase):
             with self.subTest(trade=trade):
                 with self.assertRaises(ValueError):
                     summarize_trade_economics([trade], starting_equity=equity)
+
+    def test_paper_join_uses_explicit_terms_and_timestamp_order(self):
+        observations = [
+            {"trace_id": "later", "result": "LOSS", "result_integrity": "MATCH", "occurred_at": "2026-01-02T00:00:00Z"},
+            {"trace_id": "early", "result": "WIN", "result_integrity": "MATCH", "occurred_at": "2026-01-01T00:00:00+00:00"},
+            {"trace_id": "bad", "result": "WIN", "result_integrity": "RESULT_PRICE_MISMATCH", "occurred_at": "2026-01-03T00:00:00Z"},
+            {"trace_id": "missing", "result": "WIN", "result_integrity": "MATCH", "occurred_at": "2026-01-04T00:00:00Z"},
+        ]
+        terms = {
+            "early": {"stake": 100, "payout_rate": 0.8},
+            "later": {"stake": 100, "payout_rate": 0.8},
+            "bad": {"stake": 100, "payout_rate": 0.8},
+        }
+        report = summarize_paper_observations(observations, terms, starting_equity=1000)
+        self.assertEqual(report["eligible_trade_count"], 2)
+        self.assertEqual(report["missing_terms_count"], 1)
+        self.assertEqual(report["integrity_excluded_count"], 1)
+        self.assertEqual(report["economics"]["equity_curve"], [1080.0, 980.0])
+
+    def test_paper_join_reports_no_estimate_without_explicit_terms(self):
+        report = summarize_paper_observations(
+            [{"trace_id": "x", "result": "WIN", "result_integrity": "MATCH",
+              "occurred_at": "2026-01-01T00:00:00Z"}],
+            {}, starting_equity=1000,
+        )
+        self.assertIsNone(report["economics"])
+        self.assertEqual(report["status"], "INSUFFICIENT_EXPLICIT_ECONOMIC_DATA")
+
+    def test_paper_join_rejects_naive_timestamp_and_duplicate_trace(self):
+        with self.assertRaises(ValueError):
+            summarize_paper_observations(
+                [{"trace_id": "x", "result": "WIN", "result_integrity": "MATCH",
+                  "occurred_at": "2026-01-01T00:00:00"}],
+                {"x": {"stake": 10, "payout_rate": 0.8}}, starting_equity=100,
+            )
+        duplicate = [
+            {"trace_id": "x", "result": "WIN", "result_integrity": "MATCH",
+             "occurred_at": "2026-01-01T00:00:00Z"},
+            {"trace_id": "x", "result": "LOSS", "result_integrity": "MATCH",
+             "occurred_at": "2026-01-02T00:00:00Z"},
+        ]
+        with self.assertRaises(ValueError):
+            summarize_paper_observations(
+                duplicate, {"x": {"stake": 10, "payout_rate": 0.8}}, starting_equity=100,
+            )
 
     def test_rejects_empty_and_invalid_starting_equity(self):
         with self.assertRaises(ValueError):
