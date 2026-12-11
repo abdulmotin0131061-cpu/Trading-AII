@@ -9,3 +9,6 @@ These functions are for deterministic replay and focused parity work only. They 
 
 
 The same module also includes the source's EMA5/EMA13 crossover and MACD formula chain (fast/slow EMA, MACD line, signal EMA and histogram), returning intermediate series and the existing source strength labels. These remain offline helpers, not live signal code.
+
+
+The module now also includes `wilder_adx_components` (source Wilder directional-movement smoothing and minimum-history gate), `bollinger_series` (20-row population standard deviation and source decision rules), and `vwap_series` (typical-price volume weighting, with source-compatible invalid-volume-to-zero handling and negative-volume retention). These are still offline-only primitives; full equivalence requires fixture comparisons and no live routing has changed.
