@@ -20,7 +20,9 @@ class PendingPaperTraceRecoveryTests(unittest.TestCase):
         query, params = connection.execute.call_args.args
         self.assertIn("NOT EXISTS", query)
         self.assertIn("guardian_paper_observations", query)
-        self.assertIn("decision.component='decision.final'", query)
+        self.assertIn("candidate.component='decision.final'", query)
+        self.assertIn("DISTINCT ON (trace_id)", query)
+        self.assertIn("JOIN LATERAL", query)
         self.assertNotIn("occurred_at >=", query)
         self.assertEqual(params, (25,))
 
