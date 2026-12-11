@@ -25,11 +25,15 @@ class TraceSafetyTests(unittest.TestCase):
         self.assertIn("https://alice:[REDACTED]@example.org/private", safe)
 
     def test_persistence_retries_transient_failures_then_succeeds(self):
+        before = trace.get_trace_writer_health()["persistence_retry_attempts"]
         with patch("guardian.audit_store.save_trace_event", side_effect=[OSError("temporary"), None]) as save, \
              patch.object(trace.time, "sleep") as sleep:
             self.assertTrue(trace._persist_event_with_retry({"event_id": "e1"}))
         self.assertEqual(save.call_count, 2)
         sleep.assert_called_once_with(0.5)
+        self.assertEqual(
+            trace.get_trace_writer_health()["persistence_retry_attempts"], before + 1
+        )
 
     def test_persistence_stops_after_bounded_attempts(self):
         with patch("guardian.audit_store.save_trace_event", side_effect=OSError("offline")) as save, \
