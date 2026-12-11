@@ -89,6 +89,7 @@ class PaperObservationTests(unittest.TestCase):
         connection = MagicMock()
         connection.__enter__.return_value = connection
         connection.execute.return_value.fetchone.return_value = (4, 3, 2, 1, 0, 0.25, 1)
+        connection.execute.return_value.fetchall.return_value = [("EUR/USD", "1min", 3, 2, 1, 0, 0.3)]
         connect.return_value = connection
         report = paper_summary(30)
         query = connection.execute.call_args.args[0]
@@ -97,6 +98,8 @@ class PaperObservationTests(unittest.TestCase):
         self.assertEqual(report["matched_total"], 3)
         self.assertEqual(report["wins"], 2)
         self.assertEqual(report["result_price_mismatches"], 1)
+        self.assertEqual(report["breakdown"][0]["symbol"], "EUR/USD")
+        self.assertEqual(report["breakdown"][0]["matched_total"], 3)
 
 
 if __name__ == "__main__":
