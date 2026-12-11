@@ -1,0 +1,164 @@
+"""Verified logical backups for the Guardian-owned PostgreSQL database.
+
+Backups never target the source trading database. Restore is deliberately not
+automated: an operator must inspect and restore into a separate target.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+from typing import Any
+
+from .config import settings
+
+FORMAT_VERSION = 1
+
+
+def _backup_dir() -> Path:
+    raw = os.getenv("GUARDIAN_BACKUP_DIR", "./guardian-backups")
+    return Path(raw).expanduser().resolve()
+
+
+def _database_url() -> str:
+    value = settings.audit_database_url
+    if not value:
+        raise RuntimeError("GUARDIAN_DATABASE_URL is not configured")
+    return value
+
+
+def _run(command: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(command, check=True, capture_output=True, text=True, timeout=3600)
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def create_backup(*, now: datetime | None = None) -> dict[str, Any]:
+    """Create a custom-format dump and verify it with pg_restore --list."""
+    if shutil.which("pg_dump") is None or shutil.which("pg_restore") is None:
+        raise RuntimeError("pg_dump and pg_restore must be installed")
+    stamp = now or datetime.now(timezone.utc)
+    if stamp.tzinfo is None or stamp.utcoffset() is None:
+        raise ValueError("backup timestamp must be timezone-aware")
+    root = _backup_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    name = f"guardian-{stamp.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}.dump"
+    final_path = root / name
+    if final_path.exists():
+        raise FileExistsError("backup already exists for this timestamp")
+    fd, temporary_name = tempfile.mkstemp(prefix=".guardian-", suffix=".dump.tmp", dir=root)
+    os.close(fd)
+    temporary = Path(temporary_name)
+    env = os.environ.copy()
+    env["PGCONNECT_TIMEOUT"] = "10"
+    try:
+        _run(["pg_dump", "--format=custom", "--no-owner", "--no-acl",
+              "--file", str(temporary), _database_url()])
+        if not temporary.is_file() or temporary.stat().st_size <= 0:
+            raise RuntimeError("pg_dump produced an empty backup")
+        listing = _run(["pg_restore", "--list", str(temporary)])
+        if not listing.stdout.strip():
+            raise RuntimeError("pg_restore could not verify backup contents")
+        digest = _sha256(temporary)
+        os.replace(temporary, final_path)
+        manifest = {
+            "format_version": FORMAT_VERSION,
+            "created_at": stamp.astimezone(timezone.utc).isoformat(),
+            "file": name,
+            "size_bytes": final_path.stat().st_size,
+            "sha256": digest,
+            "verification": "pg_restore_list_passed",
+            "database_role": "guardian_only",
+        }
+        manifest_path = final_path.with_suffix(".json")
+        manifest_tmp = manifest_path.with_suffix(".json.tmp")
+        manifest_tmp.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        os.replace(manifest_tmp, manifest_path)
+        return manifest
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def verify_backup(path: str | Path) -> dict[str, Any]:
+    """Verify file hash against adjacent manifest and inspect PostgreSQL archive."""
+    archive = Path(path).expanduser().resolve()
+    manifest_path = archive.with_suffix(".json")
+    if not archive.is_file() or not manifest_path.is_file():
+        raise FileNotFoundError("backup archive or its manifest is missing")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("format_version") != FORMAT_VERSION:
+        raise ValueError("unsupported backup manifest version")
+    if manifest.get("file") != archive.name:
+        raise ValueError("backup manifest filename mismatch")
+    if manifest.get("size_bytes") != archive.stat().st_size:
+        raise ValueError("backup size mismatch")
+    actual = _sha256(archive)
+    if actual != manifest.get("sha256"):
+        raise ValueError("backup SHA-256 mismatch")
+    if shutil.which("pg_restore") is None:
+        raise RuntimeError("pg_restore must be installed")
+    listing = _run(["pg_restore", "--list", str(archive)])
+    if not listing.stdout.strip():
+        raise RuntimeError("backup archive has no readable entries")
+    return {**manifest, "verification": "sha256_and_pg_restore_list_passed"}
+
+
+def prune_backups(*, retention_days: int = 30, now: datetime | None = None) -> list[str]:
+    """Remove only verified Guardian backup pairs older than retention."""
+    if not 1 <= retention_days <= 3650:
+        raise ValueError("retention_days must be between 1 and 3650")
+    stamp = now or datetime.now(timezone.utc)
+    if stamp.tzinfo is None or stamp.utcoffset() is None:
+        raise ValueError("retention timestamp must be timezone-aware")
+    cutoff = stamp.astimezone(timezone.utc) - timedelta(days=retention_days)
+    removed: list[str] = []
+    root = _backup_dir()
+    if not root.exists():
+        return removed
+    for archive in sorted(root.glob("guardian-*.dump")):
+        try:
+            verified = verify_backup(archive)
+            created = datetime.fromisoformat(verified["created_at"])
+            if created.tzinfo is None or created.astimezone(timezone.utc) >= cutoff:
+                continue
+            archive.with_suffix(".json").unlink()
+            archive.unlink()
+            removed.append(archive.name)
+        except (OSError, ValueError, RuntimeError, json.JSONDecodeError):
+            # Never delete a corrupt/unverifiable archive automatically.
+            continue
+    return removed
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Guardian database backup tools")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("create")
+    verify = sub.add_parser("verify")
+    verify.add_argument("archive")
+    prune = sub.add_parser("prune")
+    prune.add_argument("--retention-days", type=int, default=30)
+    args = parser.parse_args()
+    if args.command == "create":
+        print(json.dumps(create_backup(), indent=2))
+    elif args.command == "verify":
+        print(json.dumps(verify_backup(args.archive), indent=2))
+    elif args.command == "prune":
+        print(json.dumps({"removed": prune_backups(retention_days=args.retention_days)}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
