@@ -117,3 +117,74 @@ def compare_shadow_decisions(
             "No live orders, broker calls, source-database writes or strategy changes occur.",
         ],
     }
+
+
+def run_paired_candle_strategy_comparison(
+    candles: list[dict[str, Any]], *,
+    baseline_evaluator: Any, candidate_evaluator: Any,
+    proposal_id: str, approval_status: str, source_commit: str,
+    baseline_version: str, candidate_version: str,
+    symbol: str, timeframe: str,
+    warmup_candles: int = 50, max_cases: int = 5000,
+    neutral_threshold_bps: float = 0.0, min_cases: int = 20,
+) -> dict[str, Any]:
+    """Run both reviewed evaluators on identical point-in-time candle history.
+
+    Each decision sees only candles closed up to its decision timestamp.
+    The next candle's close is used solely as independent outcome evidence.
+    Evaluator functions must be reviewed/pure; this is not a sandbox.
+    """
+    from guardian.replay import normalize_candles, replay_paired_decisions
+    from guardian.market_truth import classify_market_direction
+
+    normalized = normalize_candles(candles)
+    replay = replay_paired_decisions(
+        normalized,
+        baseline_evaluator=baseline_evaluator,
+        candidate_evaluator=candidate_evaluator,
+        baseline_version=baseline_version,
+        candidate_version=candidate_version,
+        proposal_id=proposal_id,
+        approval_status=approval_status,
+        symbol=symbol,
+        timeframe=timeframe,
+        warmup_candles=warmup_candles,
+        max_cases=max_cases,
+    )
+    # replay starts at warmup index; paired item i maps to candle i+warmup.
+    scored = []
+    for offset, pair in enumerate(replay["cases"]):
+        next_index = warmup_candles + offset
+        entry = float(normalized[next_index - 1]["close"])
+        exit_price = float(normalized[next_index]["close"])
+        direction = classify_market_direction(
+            entry, exit_price, neutral_threshold_bps=neutral_threshold_bps
+        )
+        scored.append({
+            "case_id": pair["case_id"],
+            "baseline_decision": pair["baseline_decision"],
+            "candidate_decision": pair["candidate_decision"],
+            "market_direction": direction,
+        })
+    comparison = compare_shadow_decisions(
+        scored, proposal_id=proposal_id, approval_status=approval_status,
+        source_commit=source_commit, min_cases=min_cases,
+    )
+    comparison["comparison_type"] = "PAIRED_POINT_IN_TIME_CANDLE_STRATEGY_COMPARISON"
+    comparison["replay"] = {
+        "dataset_fingerprint": replay["dataset_fingerprint"],
+        "paired_decision_fingerprint": replay["paired_decision_fingerprint"],
+        "baseline_version": replay["baseline_version"],
+        "candidate_version": replay["candidate_version"],
+        "warmup_candle_count": replay["warmup_candle_count"],
+        "paired_case_count": replay["paired_case_count"],
+        "safety": replay["safety"],
+    }
+    comparison["outcome_horizon"] = "NEXT_CANDLE_CLOSE_TO_CLOSE"
+    comparison["neutral_threshold_bps"] = neutral_threshold_bps
+    comparison["limitations"].extend([
+        "Outcome horizon is one candle close-to-close, not broker expiry settlement.",
+        "Evaluators are injected reviewed callables and must be side-effect free.",
+        "This wrapper does not prove either evaluator is equivalent to original main.py.",
+    ])
+    return comparison
