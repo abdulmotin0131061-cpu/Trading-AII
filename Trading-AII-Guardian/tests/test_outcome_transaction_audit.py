@@ -16,18 +16,18 @@ class OutcomeTransactionAuditTests(unittest.TestCase):
     def test_outcome_trace_is_emitted_only_after_commit(self):
         node = self.functions["complete_trade_and_learn"]
         calls = [
-            (index, child.func.id)
-            for index, child in enumerate(ast.walk(node))
+            (child.lineno, child.func.id)
+            for child in ast.walk(node)
             if isinstance(child, ast.Call) and isinstance(child.func, ast.Name)
         ]
-        commit_positions = [i for i, name in calls if name == "commit"]
-        trace_positions = [i for i, name in calls if name == "_guardian_outcome_transaction_trace"]
-        self.assertTrue(commit_positions)
-        self.assertTrue(trace_positions)
-        self.assertGreater(min(trace_positions), min(commit_positions))
+        commit_lines = [line for line, name in calls if name == "commit"]
+        trace_lines = [line for line, name in calls if name == "_guardian_outcome_transaction_trace"]
+        self.assertTrue(commit_lines)
+        self.assertTrue(trace_lines)
+        self.assertGreater(min(trace_lines), max(commit_lines))
 
     def test_draw_and_decisive_outcomes_share_transaction_audit(self):
-        body = ast.get_source_segment(cls_source := self.source, self.functions["complete_trade_and_learn"])
+        body = ast.get_source_segment(self.source, self.functions["complete_trade_and_learn"])
         self.assertIn('if result in {"WIN", "LOSS"}', body)
         self.assertIn('_guardian_outcome_transaction_trace(', body)
         self.assertIn('result, trade_side', body)
