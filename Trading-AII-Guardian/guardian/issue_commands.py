@@ -152,9 +152,9 @@ def _reply_for_command(text: str) -> str | None:
                 "কোনো monetary estimate নেই; আগে matched trace-এর জন্য explicit /paper-terms দিন।"
             )
         return (
-            f"Paper economics ({days} days) — {report['status']}\\n"
+            f"Paper economics ({days} days) — {report['status']}\n"
             f"Eligible: {report['eligible_trade_count']} | Missing terms: {report['missing_terms_count']} | "
-            f"Integrity excluded: {report['integrity_excluded_count']}\\n"
+            f"Integrity excluded: {report['integrity_excluded_count']}\n"
             f"Net P&L: {economics['net_pnl']:.4f} | Expectancy/trade: {economics['expectancy_per_trade']:.4f}\n"
             f"Profit factor: {economics['profit_factor']} | Max drawdown: {economics['max_drawdown']:.4f} "
             f"({economics['max_drawdown_percent_of_peak_equity']:.2f}%)\n"
