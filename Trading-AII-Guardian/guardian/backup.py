@@ -122,13 +122,25 @@ def create_backup(*, now: datetime | None = None) -> dict[str, Any]:
             "database_role": "guardian_only",
         }
         manifest_path = final_path.with_suffix(".json")
-        manifest_tmp = manifest_path.with_suffix(".json.tmp")
-        manifest_tmp.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        os.replace(manifest_tmp, manifest_path)
+        fd_manifest, manifest_tmp_name = tempfile.mkstemp(
+            prefix=".guardian-manifest-", suffix=".json.tmp", dir=root
+        )
+        manifest_tmp = Path(manifest_tmp_name)
         try:
-            manifest_path.chmod(0o600)
-        except OSError:
-            pass
+            with os.fdopen(fd_manifest, "w", encoding="utf-8") as stream:
+                stream.write(json.dumps(manifest, indent=2) + "\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            manifest_tmp.chmod(0o600)
+            os.replace(manifest_tmp, manifest_path)
+            try:
+                manifest_path.chmod(0o600)
+            except OSError:
+                pass
+        except Exception:
+            manifest_tmp.unlink(missing_ok=True)
+            final_path.unlink(missing_ok=True)
+            raise
         return manifest
     finally:
         temporary.unlink(missing_ok=True)
@@ -138,6 +150,8 @@ def verify_backup(path: str | Path) -> dict[str, Any]:
     """Verify file hash against adjacent manifest and inspect PostgreSQL archive."""
     archive = Path(path).expanduser().resolve()
     manifest_path = archive.with_suffix(".json")
+    if archive.is_symlink() or manifest_path.is_symlink():
+        raise ValueError("backup archive and manifest must not be symbolic links")
     if not archive.is_file() or not manifest_path.is_file():
         raise FileNotFoundError("backup archive or its manifest is missing")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -147,6 +161,14 @@ def verify_backup(path: str | Path) -> dict[str, Any]:
         raise ValueError("backup manifest filename mismatch")
     if manifest.get("database_role") != "guardian_only":
         raise ValueError("backup manifest is not marked as Guardian-only")
+    if manifest.get("verification") != "pg_restore_list_passed":
+        raise ValueError("backup manifest does not record archive verification")
+    created_at = datetime.fromisoformat(str(manifest.get("created_at", "")))
+    if created_at.tzinfo is None or created_at.utcoffset() is None:
+        raise ValueError("backup manifest timestamp must be timezone-aware")
+    digest = str(manifest.get("sha256", ""))
+    if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest.lower()):
+        raise ValueError("backup manifest SHA-256 is malformed")
     if manifest.get("size_bytes") != archive.stat().st_size:
         raise ValueError("backup size mismatch")
     actual = _sha256(archive)
