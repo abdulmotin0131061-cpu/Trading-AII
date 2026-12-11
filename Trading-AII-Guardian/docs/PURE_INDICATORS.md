@@ -33,3 +33,20 @@ This is a mathematical replay primitive, not yet a full end-to-end strategy repl
 
 
 `train_ml_point_in_time()` adds the source model's per-symbol/side/timeframe isolation and strict `start_time < training_time` gate before fitting. It excludes pending, draw, future/equal-time, malformed-time and wrong-market rows with reasons. This prevents current/future outcome leakage at the supplied snapshot boundary; it does not prove the upstream database query or its indexes are correct.
+
+
+## Pinned source parity: ADX, Bollinger and VWAP
+
+`tests/test_indicator_golden_parity.py` adds test-only reference formulas pinned to
+`main.py` snapshot `39d610b47604f93574171cc9d8224f8980417602`.
+It compares the full Wilder ADX smoothing result (+DI/-DI included), the
+population-standard-deviation Bollinger bands and their source decision rules,
+and VWAP's typical-price weighting, invalid-volume-to-zero cleanup, retained
+negative volumes, and non-positive-total gate. The live `main.py` is never
+imported by the tests.
+
+These tests establish parity only for the deterministic formula cases and
+explicit edge cases. They do not establish identical pandas behavior for every
+malformed input, full indicator-pipeline branch parity, market-data correctness,
+or live profitability. All primitives remain offline-only and are not wired
+into source-bot signal generation.
