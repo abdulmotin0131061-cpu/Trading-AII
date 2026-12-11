@@ -212,10 +212,12 @@ class IssueCommandTests(unittest.TestCase):
                 "majority_baseline_accuracy_percent": 51.0, "brier_score": 0.24, "log_loss": 0.63},
             "persistence_status": "SAVED_TO_GUARDIAN_DATABASE",
         }
-        with patch.object(issue_commands, "get_improvement_proposal", return_value=proposal), \\
-             patch.object(issue_commands, "update_improvement_proposal_status"), \\
-             patch.object(issue_commands, "run_source_walk_forward", return_value=report), \\
-             patch.object(issue_commands, "record_memory_event") as save:
+        with (
+            patch.object(issue_commands, "get_improvement_proposal", return_value=proposal),
+            patch.object(issue_commands, "update_improvement_proposal_status"),
+            patch.object(issue_commands, "run_source_walk_forward", return_value=report),
+            patch.object(issue_commands, "record_memory_event") as save,
+        ):
             issue_commands._reply_for_command(
                 f"/run-validation {proposal_id} EUR/USD BUY 1min"
             )
@@ -225,12 +227,15 @@ class IssueCommandTests(unittest.TestCase):
 
     def test_run_validation_marks_failed_if_read_only_validation_errors(self):
         proposal_id = "guardian-proposal-" + "b" * 12
-        proposal = {"proposal_id": proposal_id, "status": "approved_for_testing"}
-        with patch.object(issue_commands, "get_improvement_proposal", return_value=proposal), \
-             patch.object(issue_commands, "update_improvement_proposal_status") as status, \
-             patch.object(issue_commands, "run_source_walk_forward",
-                          side_effect=RuntimeError("private database url")), \\
-             patch.object(issue_commands, "record_memory_event") as save:
+        proposal = {"proposal_id": proposal_id, "status": "approved_for_testing",
+                    "issue_id": ISSUE}
+        with (
+            patch.object(issue_commands, "get_improvement_proposal", return_value=proposal),
+            patch.object(issue_commands, "update_improvement_proposal_status") as status,
+            patch.object(issue_commands, "run_source_walk_forward",
+                         side_effect=RuntimeError("private database url")),
+            patch.object(issue_commands, "record_memory_event") as save,
+        ):
             reply = issue_commands._reply_for_command(
                 f"/run-validation {proposal_id} EUR/USD BUY 1min"
             )
