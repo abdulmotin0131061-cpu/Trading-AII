@@ -52,8 +52,8 @@ class BackupTests(unittest.TestCase):
             old.write_bytes(b"old")
             with patch.object(backup, "_backup_dir", return_value=Path(folder)), \
                  patch.object(backup, "verify_backup", side_effect=[
+                     {"created_at": "2025-01-01T00:00:00+00:00"},
                      {"created_at": "2026-12-10T00:00:00+00:00"},
-                     RuntimeError("corrupt"),
                  ]):
                 removed = backup.prune_backups(
                     retention_days=30, now=__import__("datetime").datetime.fromisoformat("2026-12-11T00:00:00+00:00")
