@@ -97,3 +97,92 @@ def simple_atr_series(
         window = true_range[index - period + 1:index + 1]
         atr[index] = sum(window) / period
     return true_range, atr
+
+
+def exponential_moving_average(values: Iterable[float], span: int) -> list[float]:
+    """Mirror pandas ewm(span=span, adjust=False) with its first-value seed."""
+    prices = _finite_series(values, "values")
+    if isinstance(span, bool) or not isinstance(span, int) or span < 1:
+        raise ValueError("span must be a positive integer")
+    alpha = 2.0 / (span + 1.0)
+    result = [prices[0]]
+    current = prices[0]
+    for value in prices[1:]:
+        current = alpha * value + (1.0 - alpha) * current
+        result.append(current)
+    return result
+
+
+def ema_cross_series(
+    close: Iterable[float], fast_span: int = 5, slow_span: int = 13
+) -> dict[str, float | bool | str]:
+    """Return the source EMA5/EMA13 current/previous spread and opinion."""
+    prices = _finite_series(close, "close")
+    if len(prices) < 2:
+        raise ValueError("at least two close prices are required")
+    if fast_span >= slow_span:
+        raise ValueError("fast_span must be smaller than slow_span")
+    fast = exponential_moving_average(prices, fast_span)
+    slow = exponential_moving_average(prices, slow_span)
+    current = fast[-1] - slow[-1]
+    previous = fast[-2] - slow[-2]
+    if current > 0:
+        signal, strength = "BUY", 1.0 if previous <= 0 else 0.65
+    elif current < 0:
+        signal, strength = "SELL", 1.0 if previous >= 0 else 0.65
+    else:
+        signal, strength = "HOLD", 0.0
+    return {
+        "current_spread": current,
+        "previous_spread": previous,
+        "bullish_cross": current > 0 and previous <= 0,
+        "bearish_cross": current < 0 and previous >= 0,
+        "signal": signal,
+        "strength": strength,
+    }
+
+
+def macd_series(
+    close: Iterable[float],
+    fast_span: int = 12,
+    slow_span: int = 26,
+    signal_span: int = 9,
+) -> dict[str, list[float] | float | bool | str]:
+    """Mirror source MACD EMA lines, signal EMA and histogram."""
+    prices = _finite_series(close, "close")
+    if len(prices) < 2:
+        raise ValueError("at least two close prices are required")
+    if min(fast_span, slow_span, signal_span) < 1:
+        raise ValueError("MACD spans must be positive integers")
+    if any(isinstance(x, bool) or not isinstance(x, int)
+           for x in (fast_span, slow_span, signal_span)):
+        raise ValueError("MACD spans must be positive integers")
+    if fast_span >= slow_span:
+        raise ValueError("fast_span must be smaller than slow_span")
+    fast = exponential_moving_average(prices, fast_span)
+    slow = exponential_moving_average(prices, slow_span)
+    line = [a - b for a, b in zip(fast, slow)]
+    signal_line = exponential_moving_average(line, signal_span)
+    histogram = [a - b for a, b in zip(line, signal_line)]
+    current, previous = histogram[-1], histogram[-2]
+    if current > 0:
+        strength = 1.0 if previous <= 0 else (0.72 if current > previous else 0.62)
+        decision = "BUY"
+    elif current < 0:
+        strength = 1.0 if previous >= 0 else (0.72 if current < previous else 0.62)
+        decision = "SELL"
+    else:
+        strength, decision = 0.0, "HOLD"
+    return {
+        "ema_fast": fast,
+        "ema_slow": slow,
+        "macd_line": line,
+        "signal_line": signal_line,
+        "histogram": histogram,
+        "current_histogram": current,
+        "previous_histogram": previous,
+        "bullish_cross": current > 0 and previous <= 0,
+        "bearish_cross": current < 0 and previous >= 0,
+        "signal": decision,
+        "strength": strength,
+    }
