@@ -56,7 +56,7 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(context["prior_diagnoses"][0]["hypothesis_summary"], "API timeout")
         self.assertEqual(context["prior_decisions"][0]["decision"], "rejected")
         self.assertEqual(context["prior_validations"][0]["sample_count"], 120)
-        self.assertIn("not proof", context["interpretation"])
+        self.assertIn("do not prove", context["interpretation"])
 
     def test_rejects_unknown_event_kind(self):
         with self.assertRaises(ValueError):
