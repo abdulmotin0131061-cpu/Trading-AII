@@ -317,3 +317,42 @@ def vwap_series(
         "distance": distance, "total_volume": total,
         "signal": signal, "strength": strength,
     }
+
+
+def calculate_indicator_snapshot(
+    high: Iterable[float], low: Iterable[float], close: Iterable[float],
+    volume: Iterable[float | None], *,
+    rsi_period: int = 14, atr_period: int = 14, adx_period: int = 14,
+    bollinger_period: int = 20,
+) -> dict[str, object]:
+    """Build one deterministic, intermediate-rich indicator snapshot for replay.
+
+    This is an offline aggregator only. It never fetches candles, sends orders,
+    or imports the live source bot.
+    """
+    highs = _finite_series(high, "high")
+    lows = _finite_series(low, "low")
+    closes = _finite_series(close, "close")
+    volumes = list(volume)
+    if not (len(highs) == len(lows) == len(closes) == len(volumes)):
+        raise ValueError("OHLCV series must have equal lengths")
+    true_range, atr = simple_atr_series(highs, lows, closes, atr_period)
+    adx, plus_di, minus_di = wilder_adx_components(highs, lows, closes, adx_period)
+    return {
+        "rsi": wilder_rsi_series(closes, rsi_period),
+        "atr": atr,
+        "true_range": true_range,
+        "adx": {"adx": adx, "plus_di": plus_di, "minus_di": minus_di},
+        "ema": ema_cross_series(closes),
+        "macd": macd_series(closes),
+        "bollinger": bollinger_series(closes, bollinger_period),
+        "vwap": vwap_series(highs, lows, closes, volumes),
+        "metadata": {
+            "row_count": len(closes),
+            "rsi_period": rsi_period,
+            "atr_period": atr_period,
+            "adx_period": adx_period,
+            "bollinger_period": bollinger_period,
+            "live_trading_enabled": False,
+        },
+    }
