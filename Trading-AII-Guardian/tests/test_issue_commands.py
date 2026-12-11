@@ -11,6 +11,26 @@ ISSUE = "guardian-" + "a" * 24
 
 
 class IssueCommandTests(unittest.TestCase):
+    def test_paper_command_reports_read_only_ledger_metrics(self):
+        report = {
+            "total": 12, "wins": 7, "losses": 4, "draws": 1,
+            "win_rate_percent": 63.64, "average_gross_return_percent": 0.12,
+            "result_price_mismatches": 0,
+        }
+        with patch.object(issue_commands, "paper_summary", return_value=report) as summary:
+            reply = issue_commands._reply_for_command("/paper 14")
+        summary.assert_called_once_with(14)
+        self.assertIn("WIN 7", reply)
+        self.assertIn("63.64%", reply)
+        self.assertIn("কোনো broker order", reply)
+
+    def test_paper_command_rejects_invalid_days(self):
+        with patch.object(issue_commands, "paper_summary") as summary:
+            reply = issue_commands._reply_for_command("/paper 500")
+        summary.assert_not_called()
+        self.assertIn("1 থেকে 365", reply)
+
+
     def test_validate_command_runs_read_only_walk_forward_and_reports_limits(self):
         report = {
             "status": "COMPLETED_OUT_OF_SAMPLE_EVALUATION",
