@@ -123,7 +123,7 @@ def _reply_for_command(text: str) -> str | None:
             return f"Terms সংরক্ষণ হয়নি ({type(exc).__name__}); Guardian DB পরীক্ষা করুন।"
         return (
             ("নতুন economic terms সংরক্ষিত হয়েছে।" if created else "একই economic terms আগে থেকেই আছে; কোনো পরিবর্তন হয়নি.")
-            + "\\nTerms immutable; ভুল হলে নতুন trace/corrected source evidence ছাড়া overwrite করা যাবে না।"
+            + "\nTerms immutable; ভুল হলে নতুন trace/corrected source evidence ছাড়া overwrite করা যাবে না।"
         )
     if command == "/paper-economics":
         args = text.strip().split()
@@ -148,16 +148,16 @@ def _reply_for_command(text: str) -> str | None:
         if not economics:
             return (
                 f"Matched eligible trades: 0 | Missing terms: {report['missing_terms_count']} | "
-                f"Integrity excluded: {report['integrity_excluded_count']}\\n"
+                f"Integrity excluded: {report['integrity_excluded_count']}\n"
                 "কোনো monetary estimate নেই; আগে matched trace-এর জন্য explicit /paper-terms দিন।"
             )
         return (
             f"Paper economics ({days} days) — {report['status']}\\n"
             f"Eligible: {report['eligible_trade_count']} | Missing terms: {report['missing_terms_count']} | "
             f"Integrity excluded: {report['integrity_excluded_count']}\\n"
-            f"Net P&L: {economics['net_pnl']:.4f} | Expectancy/trade: {economics['expectancy_per_trade']:.4f}\\n"
+            f"Net P&L: {economics['net_pnl']:.4f} | Expectancy/trade: {economics['expectancy_per_trade']:.4f}\n"
             f"Profit factor: {economics['profit_factor']} | Max drawdown: {economics['max_drawdown']:.4f} "
-            f"({economics['max_drawdown_percent_of_peak_equity']:.2f}%)\\n"
+            f"({economics['max_drawdown_percent_of_peak_equity']:.2f}%)\n"
             "এটি explicit stake/payout/fee/slippage assumption-ভিত্তিক estimate; broker statement বা live P&L নয়।"
         )
     if command == "/paper":
