@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import time
+from pathlib import Path
 from typing import Any
 
 from .backup import create_backup, prune_backups
@@ -27,6 +28,22 @@ def _bounded_int(name: str, default: int, minimum: int, maximum: int) -> int:
     return value
 
 
+def validate_backup_destination() -> Path:
+    """Require an existing writable parent so a missing volume is not auto-created."""
+    raw = os.getenv("GUARDIAN_BACKUP_DIR", "").strip()
+    if not raw:
+        raise RuntimeError("Set GUARDIAN_BACKUP_DIR to a persistent protected volume path")
+    destination = Path(raw).expanduser()
+    parent = destination.parent
+    if not parent.exists() or not parent.is_dir():
+        raise RuntimeError("Backup volume parent is missing; mount persistent storage before starting")
+    if not os.access(parent, os.W_OK | os.X_OK):
+        raise RuntimeError("Backup volume parent is not writable")
+    if destination.exists() and not destination.is_dir():
+        raise RuntimeError("GUARDIAN_BACKUP_DIR exists but is not a directory")
+    return destination
+
+
 def scheduler_settings() -> dict[str, Any]:
     """Validate explicit opt-in and conservative bounded schedule settings."""
     if os.getenv("GUARDIAN_BACKUP_SCHEDULER_ENABLED", "false").strip().lower() != "true":
@@ -35,9 +52,7 @@ def scheduler_settings() -> dict[str, Any]:
         )
     if not os.getenv("GUARDIAN_DATABASE_URL", "").strip():
         raise RuntimeError("GUARDIAN_DATABASE_URL is required")
-    backup_dir = os.getenv("GUARDIAN_BACKUP_DIR", "").strip()
-    if not backup_dir:
-        raise RuntimeError("Set GUARDIAN_BACKUP_DIR to a persistent protected volume path")
+    validate_backup_destination()
     return {
         "interval_hours": _bounded_int("GUARDIAN_BACKUP_INTERVAL_HOURS", 24, 1, 720),
         "retention_days": _bounded_int("GUARDIAN_BACKUP_RETENTION_DAYS", 30, 1, 3650),
@@ -78,8 +93,10 @@ def main(argv: list[str] | None = None) -> int:
         retention = _bounded_int("GUARDIAN_BACKUP_RETENTION_DAYS", 30, 1, 3650)
         if not os.getenv("GUARDIAN_DATABASE_URL", "").strip():
             raise SystemExit("GUARDIAN_DATABASE_URL is required")
-        if not os.getenv("GUARDIAN_BACKUP_DIR", "").strip():
-            raise SystemExit("GUARDIAN_BACKUP_DIR must point to persistent protected storage")
+        try:
+            validate_backup_destination()
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
         print(json.dumps(run_backup_cycle(retention_days=retention), indent=2))
         return 0
     try:
