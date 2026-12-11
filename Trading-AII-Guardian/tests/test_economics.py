@@ -41,6 +41,7 @@ class TradeEconomicsTests(unittest.TestCase):
             ({"result": "MAYBE", "stake": 10, "payout_rate": 0.8}, 100),
             ({"result": "LOSS", "stake": 10}, 100),
             ({"result": "WIN", "stake": 10, "payout_rate": 0.8, "slippage_bps": 10001}, 100),
+            ({"result": "WIN", "stake": 1e308, "payout_rate": 1e308}, 100),
         ]
         for trade, equity in bad:
             with self.subTest(trade=trade):
