@@ -375,3 +375,111 @@ def predict_logistic_model(model: Mapping[str, Any] | None,
                     "sigmoid_probability_0_to_1": probability / 100.0,
                     "calibration": "NOT_ESTABLISHED"},
     }
+
+
+def build_setup_features_from_snapshot(
+    close: Sequence[float], indicator: Mapping[str, Any], *,
+    volume: Sequence[float] | None = None,
+) -> dict[str, Any]:
+    """Recreate main.py::build_setup_features from a bounded closed-candle snapshot.
+
+    Indicator keys expected: rsi, adx_val, vwap, upper, lower,
+    directional_votes, confidence, candle_strength, trend_strength.
+    """
+    closes = [_number(value, float("nan")) for value in close]
+    if not closes or not all(math.isfinite(value) and value > 0 for value in closes):
+        raise ValueError("close must contain finite positive prices")
+    if volume is not None:
+        volumes = [_number(value, float("nan")) for value in volume]
+        if len(volumes) != len(closes) or not all(math.isfinite(v) and v >= 0 for v in volumes):
+            raise ValueError("volume must align with close and be finite/non-negative")
+    else:
+        volumes = None
+
+    def mean_last(values: Sequence[float], period: int) -> float:
+        return sum(values[-period:]) / period if len(values) >= period else float("nan")
+
+    def ema(values: Sequence[float], span: int) -> list[float]:
+        alpha = 2.0 / (span + 1.0)
+        output = [values[0]]
+        for value in values[1:]:
+            output.append(alpha * value + (1.0 - alpha) * output[-1])
+        return output
+
+    price = closes[-1]
+    sma20 = mean_last(closes, 20)
+    sma50 = mean_last(closes, 50)
+    ema5 = ema(closes, 5)[-1]
+    ema13 = ema(closes, 13)[-1]
+    ema_spread = (ema5 - ema13) / max(abs(price), 1e-12)
+    ema12_series, ema26_series = ema(closes, 12), ema(closes, 26)
+    macd_line = [a - b for a, b in zip(ema12_series, ema26_series)]
+    macd_signal = ema(macd_line, 9)
+    hist_value = macd_line[-1] - macd_signal[-1]
+
+    tr = []
+    for i, value in enumerate(closes):
+        if i == 0:
+            tr.append(0.0)
+        else:
+            # build_setup_features uses the source _atr_series output; this
+            # close-only adapter cannot infer high/low, so ATR is supplied below.
+            tr.append(abs(value - closes[i - 1]))
+    atr_value = _number(indicator.get("atr"), 0.0)
+    atr_pct = atr_value / max(price, 1e-12) * 100.0
+
+    volume_ratio = 1.0
+    if volumes is not None and sum(volumes) > 0:
+        average_volume = mean_last(volumes, 20)
+        if math.isfinite(average_volume) and average_volume > 0:
+            volume_ratio = volumes[-1] / average_volume
+
+    vwap = _number(indicator.get("vwap"), float("nan"))
+    vwap_distance = ((price - vwap) / max(abs(vwap), 1e-12)
+                     if math.isfinite(vwap) else 0.0)
+    upper = _number(indicator.get("upper"), float("nan"))
+    lower = _number(indicator.get("lower"), float("nan"))
+    bb_position = ((price - lower) / max(upper - lower, 1e-12)
+                   if math.isfinite(upper) and math.isfinite(lower) else 0.5)
+    votes = indicator.get("directional_votes") or {}
+    buy_votes = _number(votes.get("BUY"), 0.0)
+    sell_votes = _number(votes.get("SELL"), 0.0)
+    total_votes = max(buy_votes + sell_votes, 1.0)
+    raw = {
+        "rsi_norm": indicator.get("rsi", 50.0),
+        "adx_norm": indicator.get("adx_val", 0.0),
+        "bb_position": bb_position,
+        "ema_spread_norm": ema_spread,
+        "macd_hist_norm": hist_value / max(abs(price), 1e-12) * 100.0,
+        "vwap_distance_norm": vwap_distance,
+        "volume_ratio_norm": volume_ratio,
+        "atr_pct_norm": atr_pct,
+        "sma20_sma50_norm": ((sma20 - sma50) / max(abs(price), 1e-12)
+                             if math.isfinite(sma20) and math.isfinite(sma50) else 0.0),
+        "price_sma20_norm": ((price - sma20) / max(abs(price), 1e-12)
+                             if math.isfinite(sma20) else 0.0),
+        "candle_strength": indicator.get("candle_strength", 0.0),
+        "trend_strength": indicator.get("trend_strength", 0.0),
+        "directional_confidence_norm": _number(indicator.get("confidence"), 0.0) / 100.0,
+        "buy_vote_ratio": buy_votes / total_votes,
+        "sell_vote_ratio": sell_votes / total_votes,
+    }
+    normalized = normalize_feature_set(raw)
+    normalized["raw_features"] = raw
+    normalized["intermediates"] = {
+        "price": price, "sma20": sma20 if math.isfinite(sma20) else None,
+        "sma50": sma50 if math.isfinite(sma50) else None,
+        "ema5": ema5, "ema13": ema13, "ema_spread": ema_spread,
+        "ema12": ema12_series[-1], "ema26": ema26_series[-1],
+        "macd_line": macd_line[-1], "macd_signal": macd_signal[-1],
+        "macd_histogram": hist_value, "atr_value": atr_value,
+        "atr_percent": atr_pct, "volume_ratio": volume_ratio,
+        "vwap_distance": vwap_distance, "bollinger_position": bb_position,
+        "buy_vote_count": buy_votes, "sell_vote_count": sell_votes,
+        "total_directional_votes": total_votes,
+    }
+    normalized["parity_note"] = (
+        "ATR is consumed from the supplied source indicator snapshot; "
+        "OHLC high/low are not inferred from close-only inputs."
+    )
+    return normalized
