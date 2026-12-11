@@ -352,3 +352,8 @@ The pure replay indicator library now also covers Wilder ADX components, Bolling
 ### Historical Similarity + ML Replay
 
 The isolated `guardian/strategy_replay.py` module replays source-compatible feature normalization, weighted historical similarity and recency statistics, and logistic regression training/prediction over caller-supplied point-in-time snapshots. It has no database, network, broker or live-bot dependency. See `docs/PURE_INDICATORS.md` for safety gates and parity limitations.
+
+
+## Golden replay parity checks
+
+Pinned formula comparisons against the source snapshot and their exact limitations are documented in [`docs/GOLDEN_REPLAY_PARITY.md`](docs/GOLDEN_REPLAY_PARITY.md). Passing these tests does not mean full live-strategy or production parity has been proven.
