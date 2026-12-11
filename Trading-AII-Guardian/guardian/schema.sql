@@ -130,3 +130,26 @@ CREATE INDEX IF NOT EXISTS idx_guardian_memory_issue_time
     ON guardian_audit_memory(issue_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_guardian_memory_fingerprint_time
     ON guardian_audit_memory(fingerprint, created_at DESC);
+
+-- Read-only virtual paper ledger; one row per source signal trace.
+-- It records only a signal whose source outcome transaction was committed.
+CREATE TABLE IF NOT EXISTS guardian_paper_observations (
+    trace_id UUID PRIMARY KEY,
+    symbol TEXT NOT NULL,
+    side TEXT NOT NULL CHECK (side IN ('BUY','SELL')),
+    timeframe TEXT NOT NULL,
+    decision TEXT NOT NULL CHECK (decision IN ('BUY','SELL')),
+    result TEXT NOT NULL CHECK (result IN ('WIN','LOSS','DRAW')),
+    entry_price DOUBLE PRECISION NOT NULL CHECK (entry_price > 0),
+    exit_price DOUBLE PRECISION NOT NULL CHECK (exit_price > 0),
+    gross_return_percent DOUBLE PRECISION NOT NULL,
+    result_integrity TEXT NOT NULL,
+    occurred_at TIMESTAMPTZ NOT NULL,
+    combined_confidence DOUBLE PRECISION NULL,
+    source TEXT NOT NULL,
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_guardian_paper_observations_time
+    ON guardian_paper_observations(occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_guardian_paper_observations_market
+    ON guardian_paper_observations(symbol, timeframe, occurred_at DESC);
