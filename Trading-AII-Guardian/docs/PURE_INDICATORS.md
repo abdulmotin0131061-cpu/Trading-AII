@@ -15,3 +15,6 @@ The module now also includes `wilder_adx_components` (source Wilder directional-
 
 
 The test suite now compares RSI, ATR, EMA, MACD and Bollinger intermediate values against independent pandas reference calculations on a deterministic candle vector. This improves formula parity confidence but is not a test against live broker data or every production branch.
+
+
+`calculate_indicator_snapshot()` composes RSI, ATR/TR, ADX/+DI/-DI, EMA crossover, MACD, Bollinger and VWAP into one aligned replay snapshot. It validates equal OHLCV lengths and marks the output as offline-only. This is a calculation aggregator, not the full source strategy and not a live integration.
