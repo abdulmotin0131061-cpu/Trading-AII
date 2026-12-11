@@ -1,9 +1,7 @@
 """Deterministic paired shadow-decision comparison.
 
-This module compares two already-produced decision streams on the same frozen
-historical/replay cases. It does NOT execute arbitrary proposal code or call
-the live trading bot. A replay adapter must produce candidate decisions in an
-isolated process before these records are evaluated.
+Compares supplied baseline/candidate decisions against independent market
+direction labels. It never imports or executes the live trading bot.
 """
 from __future__ import annotations
 
@@ -12,19 +10,16 @@ import json
 from typing import Any
 
 VALID_DECISIONS = {"BUY", "SELL", "NO_TRADE"}
-VALID_OUTCOMES = {"WIN", "LOSS", "DRAW"}
+VALID_MARKET_DIRECTIONS = {"UP", "DOWN", "FLAT"}
 
 
 def canonical_dataset_fingerprint(cases: list[dict[str, Any]]) -> str:
-    """Hash normalized paired cases; ordering of input rows does not matter."""
-    normalized = []
-    for row in cases:
-        normalized.append({
-            "case_id": str(row.get("case_id") or ""),
-            "baseline_decision": str(row.get("baseline_decision") or "").upper(),
-            "candidate_decision": str(row.get("candidate_decision") or "").upper(),
-            "outcome": str(row.get("outcome") or "").upper(),
-        })
+    normalized = [{
+        "case_id": str(row.get("case_id") or ""),
+        "baseline_decision": str(row.get("baseline_decision") or "").upper(),
+        "candidate_decision": str(row.get("candidate_decision") or "").upper(),
+        "market_direction": str(row.get("market_direction") or "").upper(),
+    } for row in cases]
     normalized.sort(key=lambda item: item["case_id"])
     payload = json.dumps(normalized, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
@@ -32,25 +27,19 @@ def canonical_dataset_fingerprint(cases: list[dict[str, Any]]) -> str:
 
 def _decision_metrics(rows: list[dict[str, Any]], key: str) -> dict[str, Any]:
     traded = [row for row in rows if row[key] in {"BUY", "SELL"}]
+    decisive = [row for row in traded if row["market_direction"] in {"UP", "DOWN"}]
     correct = sum(
-        1 for row in traded
-        if row["outcome"] == "DRAW"
-        or (row[key] == "BUY" and row["outcome"] == "WIN")
-        or (row[key] == "SELL" and row["outcome"] == "LOSS")
-    )
-    decisive = [row for row in traded if row["outcome"] in {"WIN", "LOSS"}]
-    decisive_correct = sum(
         1 for row in decisive
-        if (row[key] == "BUY" and row["outcome"] == "WIN")
-        or (row[key] == "SELL" and row["outcome"] == "LOSS")
+        if (row[key] == "BUY" and row["market_direction"] == "UP")
+        or (row[key] == "SELL" and row["market_direction"] == "DOWN")
     )
     return {
         "signals": len(traded),
         "coverage_percent": round(len(traded) / len(rows) * 100, 2) if rows else 0.0,
         "decisive_samples": len(decisive),
-        "decisive_accuracy_percent": round(decisive_correct / len(decisive) * 100, 2)
+        "decisive_accuracy_percent": round(correct / len(decisive) * 100, 2)
         if decisive else None,
-        "draw_count": sum(1 for row in traded if row["outcome"] == "DRAW"),
+        "flat_count": sum(1 for row in traded if row["market_direction"] == "FLAT"),
     }
 
 
@@ -60,7 +49,6 @@ def compare_shadow_decisions(
     expected_dataset_fingerprint: str | None = None,
     min_cases: int = 20,
 ) -> dict[str, Any]:
-    """Compare baseline/candidate on paired cases, requiring explicit approval."""
     if approval_status != "approved_for_testing":
         raise PermissionError("proposal must be approved_for_testing")
     if not proposal_id or len(proposal_id) > 128:
@@ -78,17 +66,17 @@ def compare_shadow_decisions(
         case_id = str(raw.get("case_id") or "")
         baseline = str(raw.get("baseline_decision") or "").upper()
         candidate = str(raw.get("candidate_decision") or "").upper()
-        outcome = str(raw.get("outcome") or "").upper()
+        direction = str(raw.get("market_direction") or "").upper()
         if not case_id or len(case_id) > 160 or case_id in seen:
             raise ValueError("case_id must be non-empty, bounded and unique")
         if baseline not in VALID_DECISIONS or candidate not in VALID_DECISIONS:
             raise ValueError("decisions must be BUY, SELL or NO_TRADE")
-        if outcome not in VALID_OUTCOMES:
-            raise ValueError("outcome must be WIN, LOSS or DRAW")
+        if direction not in VALID_MARKET_DIRECTIONS:
+            raise ValueError("market_direction must be UP, DOWN or FLAT")
         seen.add(case_id)
         cleaned.append({
             "case_id": case_id, "baseline_decision": baseline,
-            "candidate_decision": candidate, "outcome": outcome,
+            "candidate_decision": candidate, "market_direction": direction,
         })
 
     cleaned.sort(key=lambda row: row["case_id"])
@@ -98,10 +86,8 @@ def compare_shadow_decisions(
 
     baseline = _decision_metrics(cleaned, "baseline_decision")
     candidate = _decision_metrics(cleaned, "candidate_decision")
-    disagreements = [
-        row for row in cleaned
-        if row["baseline_decision"] != row["candidate_decision"]
-    ]
+    disagreements = [row for row in cleaned
+                     if row["baseline_decision"] != row["candidate_decision"]]
     status = "COMPLETED" if len(cleaned) >= min_cases else "INSUFFICIENT_DATA"
     return {
         "status": status,
@@ -124,7 +110,8 @@ def compare_shadow_decisions(
         ),
         "limitations": [
             "Compares supplied decisions; it does not execute or validate proposal source code.",
-            "A replay adapter must prove both decisions used identical point-in-time inputs.",
+            "Market direction must be independently derived from timestamp-aligned prices.",
+            "A baseline WIN/LOSS label is not valid ground truth for a candidate decision.",
             "Historical paired results do not establish future profitability.",
             "NO_TRADE decisions affect coverage, not directional accuracy.",
             "No live orders, broker calls, source-database writes or strategy changes occur.",
