@@ -77,5 +77,48 @@ class HealthTests(unittest.TestCase):
         self.assertEqual(result[0]["evidence"]["latest_event_at"], "2026-12-01T00:00:00+00:00")
 
 
+    def test_health_finding_does_not_fabricate_market_event_timestamp(self):
+        findings = health.health_findings({
+            "checked_at": "2026-12-11T00:00:00+00:00",
+            "checks": {"market_data": {"status": "stale", "age_seconds": 900}},
+        })
+        self.assertEqual(len(findings), 1)
+        self.assertNotIn("latest_event_at", findings[0]["evidence"])
+        self.assertEqual(findings[0]["evidence"]["age_seconds"], 900)
+
+    def test_source_schema_missing_columns_is_warning(self):
+        class Cursor:
+            def __init__(self, row=None, rows=None):
+                self.row, self.rows = row, rows or []
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params=None):
+                if "SHOW transaction_read_only" in query:
+                    self.row = ("on",)
+                elif "information_schema.columns" in query:
+                    self.rows = [("id",), ("status",), ("result",)]
+                else:
+                    self.row = (1,)
+                return self
+            def fetchone(self): return self.row
+            def fetchall(self): return self.rows
+        class Connection:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def transaction(self): return self
+            def execute(self, query, params=None):
+                cursor = Cursor()
+                cursor.execute(query, params)
+                return cursor
+        class Psycopg:
+            @staticmethod
+            def connect(*args, **kwargs): return Connection()
+        with patch.object(health, "settings", SimpleNamespace(source_readonly_database_url="postgresql://readonly")):
+            with patch.dict("sys.modules", {"psycopg": Psycopg}):
+                result = health._source_database_health()
+        self.assertEqual(result["status"], "warning")
+        self.assertIn("updated_at", result["missing_trade_columns"])
+
+
 if __name__ == "__main__":
     unittest.main()
