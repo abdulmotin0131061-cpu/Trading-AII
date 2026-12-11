@@ -114,3 +114,19 @@ CREATE TABLE IF NOT EXISTS guardian_purpose_inventories (
 );
 CREATE INDEX IF NOT EXISTS idx_guardian_purpose_inventory_latest
     ON guardian_purpose_inventories(repository, git_ref, source_path, created_at DESC);
+
+
+-- Append-only, allow-listed issue audit memory. Unique event keys make retries idempotent.
+CREATE TABLE IF NOT EXISTS guardian_audit_memory (
+    memory_id BIGSERIAL PRIMARY KEY,
+    issue_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    event_kind TEXT NOT NULL,
+    event_key TEXT NOT NULL UNIQUE,
+    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_guardian_memory_issue_time
+    ON guardian_audit_memory(issue_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_guardian_memory_fingerprint_time
+    ON guardian_audit_memory(fingerprint, created_at DESC);
