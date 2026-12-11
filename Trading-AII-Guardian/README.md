@@ -344,3 +344,6 @@ The isolated replay indicator library now also includes EMA crossover and the fu
 
 
 The pure replay indicator library now also covers Wilder ADX components, Bollinger bands (population standard deviation, source decision gates), and VWAP (source-compatible volume sanitization). All remain isolated from live signal execution; see `docs/PURE_INDICATORS.md` for known parity boundaries.
+
+
+`calculate_indicator_snapshot()` exposes the isolated indicator calculations together in one aligned replay record for downstream shadow comparison. It is offline-only and does not replace source bot calculations.
