@@ -7,7 +7,8 @@ No broker/API order is ever sent and no source database is written.
 from __future__ import annotations
 
 import math
-from datetime import datetime, timezone
+from datetime import datetime
+from uuid import UUID
 from typing import Any
 
 from .audit_store import _connect
@@ -31,7 +32,11 @@ def build_paper_observation(
 ) -> dict[str, Any] | None:
     """Build a virtual outcome only for a committed, correlated source trade."""
     trace_id = str(decision_event.get("trace_id") or "")
-    if not trace_id or trace_id != str(outcome_event.get("trace_id") or ""):
+    if trace_id != str(outcome_event.get("trace_id") or ""):
+        return None
+    try:
+        trace_id = str(UUID(trace_id))
+    except (ValueError, TypeError, AttributeError):
         return None
     if decision_event.get("component") != "decision.final":
         return None
@@ -70,9 +75,22 @@ def build_paper_observation(
         (exit_price - entry) / entry * 100.0
         if side == "BUY" else (entry - exit_price) / entry * 100.0
     )
-    occurred = outcome_event.get("occurred_at") or datetime.now(timezone.utc).isoformat()
-    symbol = outcome_event.get("symbol") or decision_event.get("symbol")
-    timeframe = inputs.get("timeframe") or outcome_event.get("timeframe")
+    occurred = outcome_event.get("occurred_at")
+    if isinstance(occurred, datetime):
+        occurred_at = occurred
+    elif isinstance(occurred, str):
+        try:
+            occurred_at = datetime.fromisoformat(occurred.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    if occurred_at.tzinfo is None or occurred_at.utcoffset() is None:
+        return None
+    symbol = str(outcome_event.get("symbol") or decision_event.get("symbol") or "").strip()
+    timeframe = str(inputs.get("timeframe") or outcome_event.get("timeframe") or "").strip()
+    if not symbol or not timeframe:
+        return None
     final = outputs.get("final") if isinstance(outputs.get("final"), dict) else {}
     confidence = final.get("combined_confidence")
     try:
@@ -92,7 +110,7 @@ def build_paper_observation(
         "exit_price": exit_price,
         "gross_return_percent": round(gross_return, 8),
         "result_integrity": integrity,
-        "occurred_at": occurred,
+        "occurred_at": occurred_at.isoformat(),
         "combined_confidence": confidence,
         "source": "committed_source_outcome_twelve_data",
     }
@@ -139,7 +157,7 @@ def sync_paper_ledger(events: list[dict[str, Any]]) -> dict[str, int]:
                     observation["timeframe"], observation["decision"], observation["result"],
                     observation["entry_price"], observation["exit_price"],
                     observation["gross_return_percent"], observation["result_integrity"],
-                    datetime.fromisoformat(str(observation["occurred_at"]).replace("Z", "+00:00")),
+                    datetime.fromisoformat(observation["occurred_at"]),
                     observation["combined_confidence"], observation["source"],
                 ),
             ).fetchone()
@@ -154,19 +172,21 @@ def paper_summary(days: int = 30) -> dict[str, Any]:
     with _connect() as conn:
         row = conn.execute(
             """SELECT COUNT(*),
-                      COUNT(*) FILTER (WHERE result='WIN'),
-                      COUNT(*) FILTER (WHERE result='LOSS'),
-                      COUNT(*) FILTER (WHERE result='DRAW'),
-                      AVG(gross_return_percent),
+                      COUNT(*) FILTER (WHERE result_integrity='MATCH'),
+                      COUNT(*) FILTER (WHERE result='WIN' AND result_integrity='MATCH'),
+                      COUNT(*) FILTER (WHERE result='LOSS' AND result_integrity='MATCH'),
+                      COUNT(*) FILTER (WHERE result='DRAW' AND result_integrity='MATCH'),
+                      AVG(gross_return_percent) FILTER (WHERE result_integrity='MATCH'),
                       COUNT(*) FILTER (WHERE result_integrity<>'MATCH')
                FROM guardian_paper_observations
                WHERE occurred_at >= NOW() - (%s * INTERVAL '1 day')""",
             (days,),
         ).fetchone()
-    total, wins, losses, draws, avg_return, mismatches = row
+    total, matched_total, wins, losses, draws, avg_return, mismatches = row
     decisive = wins + losses
     return {
-        "days": days, "total": total, "wins": wins, "losses": losses,
+        "days": days, "total": total, "matched_total": matched_total,
+        "wins": wins, "losses": losses,
         "draws": draws,
         "win_rate_percent": round(wins / decisive * 100, 2) if decisive else None,
         "average_gross_return_percent": round(float(avg_return), 6) if avg_return is not None else None,
