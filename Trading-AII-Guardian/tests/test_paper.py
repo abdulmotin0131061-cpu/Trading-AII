@@ -13,7 +13,7 @@ class PaperObservationTests(unittest.TestCase):
             "outputs": {"final": {"combined_confidence": 72.5}},
         }
         self.outcome = {
-            "trace_id": "trace-1", "component": "outcome.verification",
+            "trace_id": "12345678-1234-5678-1234-567812345678", "component": "outcome.verification",
             "symbol": "EUR/USD", "timeframe": "1min",
             "occurred_at": "2026-12-11T08:00:00+00:00",
             "inputs": {"side": "BUY", "timeframe": "1min",
