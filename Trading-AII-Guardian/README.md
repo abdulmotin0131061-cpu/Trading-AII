@@ -338,3 +338,6 @@ it does not simulate broker fills or execute orders. See
 ## Pure indicator replay primitives
 
 `guardian/indicators.py` now contains isolated Wilder RSI and simple ATR series calculations with explicit warm-up, edge-case, OHLC validation and unit tests. These are independent replay helpers; the live `main.py` calculations have not been replaced or redirected. Source parity still requires sanitized candle-fixture golden tests and branch-by-branch comparison. See `docs/PURE_INDICATORS.md`.
+
+
+The isolated replay indicator library now also includes EMA crossover and the full MACD formula chain (EMA fast/slow, MACD line, signal line, histogram) with source-style BUY/SELL/HOLD strength rules. All helpers remain offline-only and are not wired into the live signal engine.
