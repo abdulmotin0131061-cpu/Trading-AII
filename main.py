@@ -1917,12 +1917,17 @@ def indicator_trend(df):
     bullish = price > s20 and s20 > s50 and s20 >= p20 and s50 >= p50
     bearish = price < s20 and s20 < s50 and s20 <= p20 and s50 <= p50
     _guardian_formula_trace("indicator.trend", "sma20_sma50_alignment",
-        inputs={"latest_close": price}, parameters={"sma_fast": 20, "sma_slow": 50},
-        intermediates={"sma20_current": s20, "sma50_current": s50,
+        inputs={"close": close},
+        parameters={"sma_fast": 20, "sma_slow": 50, "rolling_min_periods": "pandas default"},
+        intermediates={"sma20_series": sma20, "sma50_series": sma50,
+                       "latest_close": price, "sma20_current": s20, "sma50_current": s50,
                        "sma20_previous": p20, "sma50_previous": p50,
                        "price_above_sma20": price > s20, "sma20_above_sma50": s20 > s50,
                        "sma20_non_decreasing": s20 >= p20, "sma50_non_decreasing": s50 >= p50},
-        decision={"bullish_alignment": bullish, "bearish_alignment": bearish})
+        decision={"bullish_alignment": bullish, "bearish_alignment": bearish},
+        data_quality={"row_count": len(df),
+                      "sma20_missing_count": int(sma20.isna().sum()),
+                      "sma50_missing_count": int(sma50.isna().sum())})
 
 
 
@@ -2672,7 +2677,13 @@ def indicator_atr_context(df):
 
         state, reason = "NORMAL", "Current volatility is within normal range"
 
-
+    _guardian_formula_trace("indicator.atr_context", "volatility_regime_decision",
+        inputs={"latest_true_range": tr_now, "latest_atr": atr_now,
+                "true_range_to_atr_ratio": ratio},
+        parameters={"high_ratio_threshold": 2.5, "low_ratio_threshold": 0.35},
+        decision={"volatility_state": state, "reason": reason,
+                  "high_volatility": ratio > 2.5, "low_volatility": ratio < 0.35,
+                  "normal_volatility": 0.35 <= ratio <= 2.5})
 
     return {"state": state, "atr": atr_now, "ratio": ratio, "reason": reason}
 
@@ -2720,7 +2731,13 @@ def _normalise_feature(name, value):
     _guardian_formula_trace("features.normalize", "named_feature_normalization",
         inputs={"feature_name": name, "raw_value": value, "safe_numeric_value": x},
         parameters={"formula": formula, "clamp_bounds": bounds},
-        outputs={"normalized_value": result})
+        intermediates={"was_clamped": result != x, "pre_clamp_value": (
+            (x - 50.0) / 50.0 if name == "rsi_norm" else
+            x / 50.0 if name == "adx_norm" else
+            (x - 1.0) / 2.0 if name == "volume_ratio_norm" else
+            x / 0.5 if name == "atr_pct_norm" else x)},
+        outputs={"normalized_value": result},
+        data_quality={"safe_numeric_fallback_used": not np.isfinite(_safe_float(value, np.nan))})
     return result
 
 
