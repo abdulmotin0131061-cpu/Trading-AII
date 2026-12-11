@@ -285,3 +285,28 @@ The score bands are descriptive only: the source bot's indicator confidence is
 not a calibrated win probability. No named strategy identifier or monetary
 stake/payout/net-P&L is currently recorded by the source bot, so Guardian marks
 those strategy/monetary comparisons unavailable instead of inventing them.
+
+
+## Approval-gated proposal validation sandbox
+
+The `/run-validation` command now requires the proposal status
+`approved_for_testing` and routes through `guardian/sandbox.py`. The sandbox
+fails closed unless `TRADING_AII_GITHUB_REPO` and
+`TRADING_AII_GITHUB_REF` identify a GitHub source ref that can be resolved to
+an immutable commit. It records the commit SHA, `main.py` Git blob SHA, exact
+Guardian evaluator SHA-256, proposal-content SHA-256, canonical historical
+dataset SHA-256, validation parameters and two replay output hashes.
+
+The exact same read-only dataset snapshot and configuration are evaluated
+twice. A mismatch marks the proposal failed and blocks progression. The
+validation row stores proposal ID, source commit, dataset hash and
+reproducibility status as separate indexed/auditable columns, with the full
+report in JSONB. The proposal audit memory also stores the hashes and metrics.
+
+Important boundary: this sandbox does **not** execute a proposed patch or
+compare a modified strategy against the baseline. It replays the existing
+stored ML feature/outcome evaluator to prove provenance and deterministic
+reproducibility for one snapshot. The GitHub ref is pinned at sandbox start;
+that does not prove a separately running trading-bot process uses the same
+commit. No live source code, strategy, database row, broker order, merge or
+deployment is changed. Human review is still required.
