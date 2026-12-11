@@ -8,9 +8,9 @@ class TraceSafetyTests(unittest.TestCase):
     def test_redacts_url_password_bearer_query_and_nested_secret_fields(self):
         value = {
             "connection": "postgresql://guardian:very-secret@db.example/app",
-            "authorization_header": "Bearer abc.def.ghi",
+            "header": "Bearer abc.def.ghi",
             "request": "https://api.example/path?apikey=key-secret&other=ok",
-            "nested": {"telegram_token": "123456:telegram-secret"},
+            "nested": {"message": "bot123456:telegram-secret"},
         }
         safe = trace._safe_value(value)
         rendered = repr(safe)
