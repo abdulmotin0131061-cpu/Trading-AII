@@ -119,6 +119,10 @@ def create_backup(*, now: datetime | None = None) -> dict[str, Any]:
         manifest_tmp = manifest_path.with_suffix(".json.tmp")
         manifest_tmp.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         os.replace(manifest_tmp, manifest_path)
+        try:
+            manifest_path.chmod(0o600)
+        except OSError:
+            pass
         return manifest
     finally:
         temporary.unlink(missing_ok=True)
@@ -135,6 +139,8 @@ def verify_backup(path: str | Path) -> dict[str, Any]:
         raise ValueError("unsupported backup manifest version")
     if manifest.get("file") != archive.name:
         raise ValueError("backup manifest filename mismatch")
+    if manifest.get("database_role") != "guardian_only":
+        raise ValueError("backup manifest is not marked as Guardian-only")
     if manifest.get("size_bytes") != archive.stat().st_size:
         raise ValueError("backup size mismatch")
     actual = _sha256(archive)
