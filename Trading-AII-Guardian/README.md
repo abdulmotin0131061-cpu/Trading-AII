@@ -357,3 +357,8 @@ The isolated `guardian/strategy_replay.py` module replays source-compatible feat
 ## Golden replay parity checks
 
 Pinned formula comparisons against the source snapshot and their exact limitations are documented in [`docs/GOLDEN_REPLAY_PARITY.md`](docs/GOLDEN_REPLAY_PARITY.md). Passing these tests does not mean full live-strategy or production parity has been proven.
+
+
+## End-to-end Guardian pipeline replay
+
+The approval-gated offline feature → historical evidence → ML training/prediction → final decision orchestrator is documented in [`docs/END_TO_END_PIPELINE_REPLAY.md`](docs/END_TO_END_PIPELINE_REPLAY.md). It is Guardian-side composition only, not source-vs-live-bot parity or a full strategy backtest.
