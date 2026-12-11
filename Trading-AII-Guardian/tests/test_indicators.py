@@ -128,7 +128,6 @@ class PureIndicatorTests(unittest.TestCase):
 
 
     def test_pandas_reference_parity_for_rsi_atr_ema_macd_and_bollinger(self):
-        import math
         import pandas as pd
         from guardian.indicators import (
             bollinger_series, exponential_moving_average, macd_series,
