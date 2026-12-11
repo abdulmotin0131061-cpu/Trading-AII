@@ -381,3 +381,17 @@ stake-normalized expectancy, profit factor and drawdown from those explicit
 terms. Mismatched outcomes and observations without terms are excluded and
 reported separately. The estimate is not a broker statement, does not model
 fills/settlement, and must not be interpreted as live account performance.
+
+
+## Guardian database backup and recovery
+
+A verified logical-backup utility is available in `guardian.backup`.
+It uses only `GUARDIAN_DATABASE_URL`, creates custom-format PostgreSQL dumps,
+checks them with `pg_restore --list`, and stores a SHA-256 manifest. Configure
+`GUARDIAN_BACKUP_DIR` on persistent protected storage. Commands and the manual
+recovery procedure are documented in [BACKUP_RECOVERY.md](docs/BACKUP_RECOVERY.md).
+
+This is a backup utility, not a production backup service: scheduling,
+encryption, off-site replication, and an isolated restore drill still need
+infrastructure configuration and verification. Recovery is intentionally
+manual and must target a separate database.
