@@ -16,7 +16,8 @@ from .config import settings
 from .audit_store import (get_issue, record_issue_system_escalation, set_runtime_state,
                           get_runtime_state, create_improvement_proposal)
 from .issue_commands import process_telegram_commands
-from .issue_tracker import has_new_evidence_since_user_action
+from .issue_tracker import (has_new_evidence_since_user_action,
+                          should_time_escalate_ignored_issue)
 from .health import check_health, health_findings
 from .purpose_monitor import refresh_purpose_inventories
 from .root_cause import investigate_issue
@@ -143,7 +144,16 @@ def run_once():
         # unless the issue is critical. User-reported fixes are reopened by the
         # database only when a later event timestamp is observed.
         newer_evidence = has_new_evidence_since_user_action(current_issue)
-        if issue_status in {"acknowledged", "ignored"} and severity != "critical" and not newer_evidence:
+        time_escalation = (
+            issue_status == "ignored"
+            and should_time_escalate_ignored_issue(current_issue)
+        )
+        if (
+            issue_status in {"acknowledged", "ignored"}
+            and severity != "critical"
+            and not newer_evidence
+            and not time_escalation
+        ):
             continue
         if issue_status == "user_reported_fixed":
             continue
@@ -158,7 +168,14 @@ def run_once():
                         + " | confidence: " + str(hypothesis.get("confidence"))
                         + " | next: " + str(hypothesis.get("next_verification"))
                     )
-            if issue_status in {"acknowledged", "ignored", "user_reported_fixed"}:
+            if time_escalation:
+                diagnosis += (
+                    "
+
+সময়ভিত্তিক escalation: তুমি issue-টি ignore করার পরও এটি "
+                    "Guardian-এর বর্তমান পর্যবেক্ষণে সক্রিয় আছে। ২৪ ঘণ্টার বিরতির পর আবার জানাচ্ছি।"
+                )
+            elif issue_status in {"acknowledged", "ignored", "user_reported_fixed"}:
                 diagnosis += (
                     "\n\nএই সমস্যাটি আগে তোমাকে জানানো/তোমার দ্বারা acknowledge করা হয়েছিল। "
                     "নতুন পর্যবেক্ষণে Critical Risk থাকায় আবার জানাচ্ছি।"
