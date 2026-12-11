@@ -6,7 +6,9 @@ import os
 import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
-from .audit_store import initialize_database, _connect, claim_issue_notification, release_issue_notification, last_sent_daily_report_day
+from .audit_store import (initialize_database, _connect, claim_issue_notification,
+                          release_issue_notification, last_sent_daily_report_day,
+                          pending_paper_trace_events)
 from .analysis import analyze_recent_events, format_diagnosis
 from .issue_tracker import record_issue
 from .memory import learning_context, record_memory_event
