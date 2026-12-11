@@ -148,7 +148,7 @@ def create_backup(*, now: datetime | None = None) -> dict[str, Any]:
 
 def verify_backup(path: str | Path) -> dict[str, Any]:
     """Verify file hash against adjacent manifest and inspect PostgreSQL archive."""
-    archive = Path(path).expanduser().resolve()
+    archive = Path(os.path.abspath(Path(path).expanduser()))
     manifest_path = archive.with_suffix(".json")
     if archive.is_symlink() or manifest_path.is_symlink():
         raise ValueError("backup archive and manifest must not be symbolic links")
