@@ -54,3 +54,17 @@ A separate Guardian worker cannot observe the source bot's in-memory calculation
 unless the source bot has the Guardian bridge installed and is configured to send
 events to the Guardian database. The source bot's existing trading database must
 remain separate and must never be used as Guardian's writable audit database.
+
+
+## Optional backup service (only after persistent volume setup)
+
+Create another separate Railway service using the same repository and
+`/Trading-AII-Guardian` root directory. Attach a persistent volume mounted at
+`/data`, then override the start command to
+`python -m guardian.backup_scheduler`. Give it the Guardian-only
+`GUARDIAN_DATABASE_URL`, `GUARDIAN_BACKUP_DIR=/data/guardian-backups`, and
+`GUARDIAN_BACKUP_SCHEDULER_ENABLED=true`. The mount parent must already exist;
+the scheduler fails closed if it is missing. Configure interval/retention/retry
+variables as required. Do not start this service until the volume is confirmed
+persistent and access-controlled. Encryption, off-site replication and a
+restore drill remain separate operator tasks.
