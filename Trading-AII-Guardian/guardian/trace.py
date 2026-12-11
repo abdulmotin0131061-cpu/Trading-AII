@@ -307,12 +307,15 @@ def get_trace_writer_health() -> dict[str, Any]:
         status = "idle"
     elif not thread_alive:
         status = "error"
-    elif queue_size >= int(queue_capacity * 0.8) or unresolved_error:
+    elif queue_size >= int(queue_capacity * 0.8) or unresolved_error or stats.get("dropped_events", 0) > 0:
         status = "warning"
     else:
         status = "ok"
     return {
         "status": status, "worker_started": _AUDIT_WORKER_STARTED,
         "worker_alive": thread_alive, "queue_size": queue_size,
-        "queue_capacity": queue_capacity, **stats,
+        "queue_capacity": queue_capacity,
+        "queue_utilization_percent": round(queue_size / queue_capacity * 100, 2) if queue_capacity else 0,
+        "dropped_event_warning": stats.get("dropped_events", 0) > 0,
+        **stats,
     }
