@@ -175,6 +175,12 @@ def _reply_for_command(text: str) -> str | None:
             return f"Paper ledger পড়া যায়নি ({type(exc).__name__})। Guardian database health পরীক্ষা করুন।"
         rate = report["win_rate_percent"]
         avg = report["average_gross_return_percent"]
+        segments = report.get("breakdown") or []
+        segment_lines = "\\n".join(
+            f"{item['symbol']} {item['timeframe']}: n={item['matched_total']} "
+            f"win={item['win_rate_percent'] if item['win_rate_percent'] is not None else 'n/a'}%"
+            for item in segments[:5]
+        ) or "No integrity-matched asset/timeframe segments yet."
         return (
             f"Guardian read-only Paper Ledger | Last {days} days\n"
             f"Source observations: {report['total']} | Integrity matched: {report['matched_total']}\n"
