@@ -185,11 +185,37 @@ def paper_summary(days: int = 30) -> dict[str, Any]:
             (days,),
         ).fetchone()
     total, matched_total, wins, losses, draws, avg_return, mismatches = row
+    with _connect() as conn:
+        segment_rows = conn.execute(
+            """SELECT symbol, timeframe, COUNT(*),
+                      COUNT(*) FILTER (WHERE result='WIN'),
+                      COUNT(*) FILTER (WHERE result='LOSS'),
+                      COUNT(*) FILTER (WHERE result='DRAW'),
+                      AVG(gross_return_percent)
+               FROM guardian_paper_observations
+               WHERE occurred_at >= NOW() - (%s * INTERVAL '1 day')
+                 AND result_integrity='MATCH'
+               GROUP BY symbol, timeframe
+               ORDER BY COUNT(*) DESC, symbol ASC, timeframe ASC
+               LIMIT 10""",
+            (days,),
+        ).fetchall()
+    breakdown = []
+    for symbol, timeframe, count, segment_wins, segment_losses, segment_draws, segment_avg in segment_rows:
+        segment_decisive = segment_wins + segment_losses
+        breakdown.append({
+            "symbol": symbol, "timeframe": timeframe, "matched_total": count,
+            "wins": segment_wins, "losses": segment_losses, "draws": segment_draws,
+            "win_rate_percent": round(segment_wins / segment_decisive * 100, 2)
+                if segment_decisive else None,
+            "average_gross_return_percent": round(float(segment_avg), 6)
+                if segment_avg is not None else None,
+        })
     decisive = wins + losses
     return {
         "days": days, "total": total, "matched_total": matched_total,
         "wins": wins, "losses": losses,
-        "draws": draws,
+        "draws": draws, "breakdown": breakdown,
         "win_rate_percent": round(wins / decisive * 100, 2) if decisive else None,
         "average_gross_return_percent": round(float(avg_return), 6) if avg_return is not None else None,
         "result_price_mismatches": mismatches,
