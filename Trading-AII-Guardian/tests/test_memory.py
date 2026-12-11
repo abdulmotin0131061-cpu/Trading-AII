@@ -11,12 +11,14 @@ class MemoryTests(unittest.TestCase):
         safe = memory._safe_metadata({
             "component": "indicator.rsi", "severity": "warning",
             "raw_candles": "PRIVATE DATA", "api_key": "secret",
-            "symptom": "x" * 500,
+            "symptom": "x" * 500, "accuracy_percent": 63.5, "private_blob": "do not store",
         })
         self.assertEqual(safe["component"], "indicator.rsi")
         self.assertNotIn("raw_candles", safe)
         self.assertNotIn("api_key", safe)
         self.assertEqual(len(safe["symptom"]), 240)
+        self.assertEqual(safe["accuracy_percent"], 63.5)
+        self.assertNotIn("private_blob", safe)
 
     def test_record_memory_event_is_idempotent(self):
         conn = MagicMock()
@@ -33,6 +35,28 @@ class MemoryTests(unittest.TestCase):
             )
         self.assertTrue(saved)
         self.assertNotIn("api_key", str(conn.execute.call_args.args[1][-1]))
+
+    def test_learning_context_separates_diagnoses_decisions_and_validations(self):
+        history = [
+            {"event_kind": "issue_observed", "metadata": {}, "created_at": "today"},
+            {"event_kind": "diagnosis_recorded",
+             "metadata": {"hypothesis_summary": "API timeout", "confidence_band": "correlation_only"},
+             "created_at": "yesterday"},
+            {"event_kind": "proposal_decision",
+             "metadata": {"decision": "rejected", "proposal_id": "guardian-proposal-abc"},
+             "created_at": "yesterday"},
+            {"event_kind": "validation_result",
+             "metadata": {"validation_status": "completed_for_human_review",
+                          "market_symbol": "EUR/USD", "sample_count": 120},
+             "created_at": "yesterday"},
+        ]
+        with patch.object(memory, "recent_memory", return_value=history):
+            context = memory.learning_context("guardian-" + "a" * 24)
+        self.assertEqual(context["prior_occurrence_count"], 1)
+        self.assertEqual(context["prior_diagnoses"][0]["hypothesis_summary"], "API timeout")
+        self.assertEqual(context["prior_decisions"][0]["decision"], "rejected")
+        self.assertEqual(context["prior_validations"][0]["sample_count"], 120)
+        self.assertIn("not proof", context["interpretation"])
 
     def test_rejects_unknown_event_kind(self):
         with self.assertRaises(ValueError):
