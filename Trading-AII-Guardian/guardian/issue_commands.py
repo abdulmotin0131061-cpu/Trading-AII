@@ -14,6 +14,7 @@ from .audit_store import (
 from .notifications import configured_chat_id, poll_telegram_updates, send_telegram
 from .health import check_health
 from .backtest import run_source_walk_forward
+from .llm_analysis import get_brain_status
 
 ISSUE_ID = re.compile(r"^guardian-[0-9a-f]{24}$")
 PROPOSAL_ID = re.compile(r"^guardian-proposal-[0-9a-f]{12}$")
@@ -37,6 +38,7 @@ def _reply_for_command(text: str) -> str | None:
             "/mode — show current mode\n"
             "/mode observer|investigator|improvement — change Guardian operating mode\n"
             "/health — Guardian database, trace-writer and system health summary\n"
+            "/brain — local/cloud diagnostic model availability and circuit-breaker status\n"
             "/purpose [function_name] — source function purpose and runtime-observation map\n"
             "/validate SYMBOL BUY|SELL TIMEFRAME — read-only ML walk-forward evaluation\n"
             "/trace TRACE_ID [page] — inspect calculation events for a signal"
@@ -156,6 +158,20 @@ def _reply_for_command(text: str) -> str | None:
                 f"{item.get('runtime_observation')}"
             )
         return "\n".join(lines)
+    if command == "/brain":
+        status = get_brain_status()
+        lines = ["Guardian Hybrid Brain (diagnostics only):"]
+        for provider, state in status.items():
+            lines.append(
+                f"- {provider}: {state.get('status')} | "
+                f"failures={state.get('consecutive_failures')} | "
+                f"cooldown_remaining={state.get('cooldown_remaining_seconds')}s"
+            )
+        lines.append(
+            "Local inference is preferred when enabled. Cloud use requires explicit "
+            "configuration; model output is advisory and cannot change live trading."
+        )
+        return "\\n".join(lines)
     if command == "/health":
         report = check_health()
         checks = report.get("checks") or {}
