@@ -10,7 +10,8 @@ from .audit_store import (
     get_issue, get_runtime_state, recent_issues, update_issue_status, set_runtime_state,
     recent_improvement_proposals, get_improvement_proposal,
     update_improvement_proposal_status, recent_purpose_inventories,
-    get_trace_event_page,
+    get_trace_event_page, record_paper_economic_terms,
+    paper_observations_with_economic_terms,
 )
 from .notifications import configured_chat_id, poll_telegram_updates, send_telegram
 from .health import check_health
@@ -19,6 +20,7 @@ from .backtest import run_source_walk_forward
 from .llm_analysis import get_brain_status
 from .memory import recent_memory, record_memory_event
 from .paper import paper_summary
+from .economics import summarize_paper_observations
 
 ISSUE_ID = re.compile(r"^guardian-[0-9a-f]{24}$")
 PROPOSAL_ID = re.compile(r"^guardian-proposal-[0-9a-f]{12}$")
@@ -99,6 +101,62 @@ def _reply_for_command(text: str) -> str | None:
                 )
         lines.append("পুরোনো একই fingerprint-এর ঘটনা একই root cause প্রমাণ করে না; প্রতিবার নতুন evidence যাচাই করতে হবে।")
         return "\n".join(lines)
+    if command == "/paper-terms":
+        args = text.strip().split()
+        if len(args) not in {4, 5, 6} or not TRACE_ID.fullmatch(args[1]):
+            return "ব্যবহার: /paper-terms TRACE_ID STAKE PAYOUT_RATE [FEE] [SLIPPAGE_BPS]"
+        try:
+            stake = float(args[2])
+            payout = float(args[3])
+            fee = float(args[4]) if len(args) >= 5 else 0.0
+            slippage = float(args[5]) if len(args) >= 6 else 0.0
+            created = record_paper_economic_terms(
+                args[1], stake=stake, payout_rate=payout,
+                fee=fee, slippage_bps=slippage,
+            )
+        except (ValueError, TypeError) as exc:
+            return f"Terms সংরক্ষণ হয়নি: {str(exc)[:180]}"
+        except Exception as exc:
+            return f"Terms সংরক্ষণ হয়নি ({type(exc).__name__}); Guardian DB পরীক্ষা করুন।"
+        return (
+            ("নতুন economic terms সংরক্ষিত হয়েছে।" if created else "একই economic terms আগে থেকেই আছে; কোনো পরিবর্তন হয়নি.")
+            + "\\nTerms immutable; ভুল হলে নতুন trace/corrected source evidence ছাড়া overwrite করা যাবে না।"
+        )
+    if command == "/paper-economics":
+        args = text.strip().split()
+        if len(args) not in {2, 3}:
+            return "ব্যবহার: /paper-economics [days] STARTING_EQUITY"
+        try:
+            if len(args) == 2:
+                days, starting_equity = 30, float(args[1])
+            else:
+                days, starting_equity = int(args[1]), float(args[2])
+            if not 1 <= days <= 365 or not math.isfinite(starting_equity) or starting_equity <= 0:
+                raise ValueError("invalid days or starting equity")
+            observations, terms = paper_observations_with_economic_terms(days)
+            report = summarize_paper_observations(
+                observations, terms, starting_equity=starting_equity,
+            )
+        except (ValueError, TypeError) as exc:
+            return f"ব্যবহার/ইনপুট ভুল: {str(exc)[:160]}"
+        except Exception as exc:
+            return f"Paper economics পড়া যায়নি ({type(exc).__name__}); Guardian DB পরীক্ষা করুন।"
+        economics = report.get("economics")
+        if not economics:
+            return (
+                f"Matched eligible trades: 0 | Missing terms: {report['missing_terms_count']} | "
+                f"Integrity excluded: {report['integrity_excluded_count']}\\n"
+                "কোনো monetary estimate নেই; আগে matched trace-এর জন্য explicit /paper-terms দিন।"
+            )
+        return (
+            f"Paper economics ({days} days) — {report['status']}\\n"
+            f"Eligible: {report['eligible_trade_count']} | Missing terms: {report['missing_terms_count']} | "
+            f"Integrity excluded: {report['integrity_excluded_count']}\\n"
+            f"Net P&L: {economics['net_pnl']:.4f} | Expectancy/trade: {economics['expectancy_per_trade']:.4f}\\n"
+            f"Profit factor: {economics['profit_factor']} | Max drawdown: {economics['max_drawdown']:.4f} "
+            f"({economics['max_drawdown_percent_of_peak_equity']:.2f}%)\\n"
+            "এটি explicit stake/payout/fee/slippage assumption-ভিত্তিক estimate; broker statement বা live P&L নয়।"
+        )
     if command == "/paper":
         if len(parts) > 2:
             return "ব্যবহার: /paper [days] — 1 থেকে 365 দিনের মধ্যে দিন দিন।"
