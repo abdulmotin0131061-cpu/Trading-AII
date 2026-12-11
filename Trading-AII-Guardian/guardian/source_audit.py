@@ -17,6 +17,7 @@ CALCULATION_PREFIXES = (
     "_normalise_", "build_setup_", "_feature_", "_fast_historical_",
     "_rank_by_", "_select_top_", "_recency_", "_similarity_",
     "_classify_evidence_", "find_similar_", "_sigmoid", "_fit_logistic_",
+    "_safe_float", "_clamp", "_opinion",
     "_fetch_ml_", "_train_ml_", "ml_predict", "maybe_retrain_",
     "make_final_decision", "calculate_indicators", "_choose_expiry",
     "_choose_best_signal", "_extract_values", "_parse_candle_",
@@ -33,6 +34,9 @@ AGGREGATED_HELPERS = {
     "_recency_weight": "_recency_weighted_statistics",
     "_similarity_weight": "_recency_weighted_statistics",
     "_normalise_feature": "build_setup_features",
+    "_safe_float": "callers (finite numeric validation)",
+    "_clamp": "callers (bounded score/confidence stages)",
+    "_opinion": "callers (indicator opinion assembly)",
 }
 
 
