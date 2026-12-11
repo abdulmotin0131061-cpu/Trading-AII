@@ -58,9 +58,9 @@ class BackupTests(unittest.TestCase):
                 removed = backup.prune_backups(
                     retention_days=30, now=__import__("datetime").datetime.fromisoformat("2026-12-11T00:00:00+00:00")
                 )
-            self.assertEqual(removed, [])
+            self.assertEqual(removed, [old.name])
             self.assertTrue(recent.exists())
-            self.assertTrue(old.exists())
+            self.assertFalse(old.exists())
 
     def test_retention_bounds(self):
         with self.assertRaises(ValueError):
