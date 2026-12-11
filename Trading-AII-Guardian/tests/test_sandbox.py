@@ -48,7 +48,7 @@ class ProposalSandboxTests(unittest.TestCase):
             "source_blob_sha": "b" * 40, "evaluator_sha256": "e" * 64,
         }), patch.object(sandbox.backtest, "fetch_readonly_training_records", return_value=records()), \
              patch.object(sandbox.backtest, "run_walk_forward", return_value=fake_report) as evaluate, \
-             patch.object(sandbox.settings, "audit_database_url", "guardian-db", create=True), \
+             patch.object(sandbox, "settings", SimpleNamespace(audit_database_url="guardian-db")), \
              patch.object(sandbox, "save_validation_run") as save:
             result = sandbox.run_proposal_sandbox(
                 self.proposal, "eur/usd", "buy", "1min", min_train=30, test_window=10
@@ -65,7 +65,7 @@ class ProposalSandboxTests(unittest.TestCase):
         self.assertEqual(result["persistence_status"], "SAVED_TO_GUARDIAN_DATABASE")
 
     def test_missing_source_pin_fails_closed(self):
-        with patch.object(sandbox.settings, "source_github_repo", "", create=True):
+        with patch.object(sandbox, "settings", SimpleNamespace(source_github_repo="", source_github_ref="")):
             with self.assertRaises(RuntimeError):
                 sandbox.run_proposal_sandbox(self.proposal, "EUR/USD", "BUY", "1min")
 
