@@ -6275,3 +6275,5 @@ if __name__ == "__main__":
 
 
         time.sleep(1)
+
+# Guardian notification traces are observational and never affect signal decisions.
