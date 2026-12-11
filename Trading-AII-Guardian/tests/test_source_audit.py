@@ -238,6 +238,60 @@ def indicator_new(values):
         self.assertIn("if not persisted", function_source)
         self.assertIn('"persisted": True', function_source)
 
+    def test_telegram_delivery_is_correlated_and_never_logs_message_or_credentials(self):
+
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+
+        source = source_path.read_text(encoding="utf-8")
+
+        tree = ast.parse(source)
+
+        node = next(item for item in ast.walk(tree)
+
+                    if isinstance(item, ast.FunctionDef) and item.name == "send_telegram_msg")
+
+        function_source = ast.get_source_segment(source, node)
+
+        for required in ("trace_id=None", "trade_id=None", "message_type=\"unknown\"",
+
+                         "telegram_delivery_skipped", "telegram_delivery_accepted",
+
+                         "telegram_delivery_rejected", "telegram_delivery_failed",
+
+                         "message_body_logged", "credentials_or_chat_id_logged"):
+
+            self.assertIn(required, function_source)
+
+        self.assertIn('trade_id=saved_id, message_type="entry"', source)
+
+        self.assertIn('trade_id=trade_id, message_type="result"', source)
+
+
+    def test_retry_delivery_recovers_trace_id_from_persisted_trade_metadata(self):
+
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+
+        source = source_path.read_text(encoding="utf-8")
+
+        tree = ast.parse(source)
+
+        node = next(item for item in ast.walk(tree)
+
+                    if isinstance(item, ast.FunctionDef) and item.name == "retry_unsent_messages")
+
+        function_source = ast.get_source_segment(source, node)
+
+        self.assertIn("final_decision_meta", function_source)
+
+        self.assertIn("guardian_trace_id", function_source)
+
+        self.assertIn("trace_id=trace_id", function_source)
+
+        self.assertIn("message_type=\"entry_retry\"", function_source)
+
+        self.assertIn("message_type=\"result_retry\"", function_source)
+
+
     def test_ml_prediction_unavailable_gates_and_errors_are_traced(self):
         source_path = Path(__file__).resolve().parents[2] / "main.py"
         source = source_path.read_text(encoding="utf-8")
