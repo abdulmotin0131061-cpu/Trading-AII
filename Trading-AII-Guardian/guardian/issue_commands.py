@@ -32,7 +32,7 @@ def _reply_for_command(text: str) -> str | None:
             "/fixed guardian-<24hex> [note] — you report a fix; Guardian has NOT verified it\n"
             "/reopen guardian-<24hex> [note] — ask Guardian to investigate again\n"
             "/proposals — show saved improvement proposals\n"
-            "/approve-test guardian-proposal-<12hex> — approve isolated testing only\n"
+            "/approve-test guardian-proposal-<12hex> — approve isolated testing only\n"            "/run-validation guardian-proposal-<12hex> SYMBOL BUY|SELL TIMEFRAME — run approved read-only walk-forward validation\n"
             "/reject-proposal guardian-proposal-<12hex> — reject the proposal\n"
             "/mode — show current mode\n"
             "/mode observer|investigator|improvement — change Guardian operating mode\n"
@@ -207,6 +207,58 @@ def _reply_for_command(text: str) -> str | None:
         return "Guardian recent issues:\n" + "\n".join(
             f"{x['severity'].upper()} | {x['status']} | {x['issue_id']} | {x['title']}"
             for x in items
+        )
+    if command == "/run-validation":
+        args = text.strip().split()
+        if len(args) != 5 or not PROPOSAL_ID.fullmatch(args[1]):
+            return "ব্যবহার: /run-validation guardian-proposal-<12hex> EUR/USD BUY 1min"
+        proposal_id, symbol, side, timeframe = args[1], args[2], args[3].upper(), args[4]
+        if side not in {"BUY", "SELL"}:
+            return "Side অবশ্যই BUY অথবা SELL হতে হবে।"
+        proposal = get_improvement_proposal(proposal_id)
+        if not proposal:
+            return f"Proposal পাওয়া যায়নি: {proposal_id}"
+        if proposal.get("status") != "approved_for_testing":
+            return (
+                f"এই Proposal-এর status {proposal.get('status')}। "
+                "শুধু approved_for_testing হলে validation চালানো যাবে।"
+            )
+        try:
+            update_improvement_proposal_status(
+                proposal_id, "testing",
+                f"User-approved read-only walk-forward validation started for {symbol} {side} {timeframe}",
+            )
+        except (ValueError, KeyError) as exc:
+            return f"Proposal state পরিবর্তন করা যায়নি ({type(exc).__name__})।"
+        try:
+            report = run_source_walk_forward(symbol, side, timeframe)
+        except Exception as exc:
+            try:
+                update_improvement_proposal_status(
+                    proposal_id, "failed",
+                    f"Read-only validation could not complete: {type(exc).__name__}",
+                )
+            except Exception:
+                pass
+            return (
+                "অনুমোদিত read-only validation সম্পন্ন হয়নি। "
+                f"কারণ: {type(exc).__name__}. Proposal failed হিসেবে চিহ্নিত হয়েছে; "
+                "কোনো live code/strategy পরিবর্তন হয়নি।"
+            )
+        metrics = report.get("pooled_out_of_sample_metrics") or {}
+        return (
+            f"Approved validation executed for {proposal_id}.\n"
+            f"Status: {report.get('status')} | Market: {report.get('symbol')} "
+            f"{report.get('side')} {report.get('timeframe')}\n"
+            f"Samples: {report.get('usable_samples', 0)} | Folds: {report.get('fold_count', 0)}\n"
+            f"OOS accuracy: {metrics.get('accuracy_percent', 'Unavailable')}% | "
+            f"Majority baseline: {metrics.get('majority_baseline_accuracy_percent', 'Unavailable')}%\n"
+            f"Brier: {metrics.get('brier_score', 'Unavailable')} | "
+            f"Log loss: {metrics.get('log_loss', 'Unavailable')}\n"
+            f"Proposal remains in testing for human review. Validation report: "
+            f"{report.get('persistence_status', 'not persisted')}.\n"
+            "এটি ML feature/outcome mapping-এর read-only পরীক্ষা; full strategy backtest নয়, "
+            "এবং এটি live code/strategy release অনুমোদন করে না।"
         )
     if command in {"/approve-test", "/reject-proposal"}:
         if len(parts) < 2 or not PROPOSAL_ID.fullmatch(parts[1]):
