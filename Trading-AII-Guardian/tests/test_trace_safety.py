@@ -1,0 +1,48 @@
+import unittest
+from unittest.mock import patch
+
+from guardian import trace
+
+
+class TraceSafetyTests(unittest.TestCase):
+    def test_redacts_url_password_bearer_query_and_nested_secret_fields(self):
+        value = {
+            "connection": "postgresql://guardian:very-secret@db.example/app",
+            "authorization_header": "Bearer abc.def.ghi",
+            "request": "https://api.example/path?apikey=key-secret&other=ok",
+            "nested": {"telegram_token": "123456:telegram-secret"},
+        }
+        safe = trace._safe_value(value)
+        rendered = repr(safe)
+        for secret in ("very-secret", "abc.def.ghi", "key-secret", "telegram-secret"):
+            self.assertNotIn(secret, rendered)
+        self.assertIn("[REDACTED]", rendered)
+        self.assertIn("other=ok", rendered)
+
+    def test_redacts_url_credentials_for_non_postgres_schemes(self):
+        safe = trace._safe_value("https://alice:password123@example.org/private")
+        self.assertNotIn("password123", safe)
+        self.assertIn("https://alice:[REDACTED]@example.org/private", safe)
+
+    def test_persistence_retries_transient_failures_then_succeeds(self):
+        with patch("guardian.audit_store.save_trace_event", side_effect=[OSError("temporary"), None]) as save, \
+             patch.object(trace.time, "sleep") as sleep:
+            self.assertTrue(trace._persist_event_with_retry({"event_id": "e1"}))
+        self.assertEqual(save.call_count, 2)
+        sleep.assert_called_once_with(0.5)
+
+    def test_persistence_stops_after_bounded_attempts(self):
+        with patch("guardian.audit_store.save_trace_event", side_effect=OSError("offline")) as save, \
+             patch.object(trace.time, "sleep") as sleep:
+            self.assertFalse(trace._persist_event_with_retry({"event_id": "e2"}, attempts=3))
+        self.assertEqual(save.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_retry_attempt_count_is_bounded(self):
+        for attempts in (0, -1, 6):
+            with self.subTest(attempts=attempts), self.assertRaises(ValueError):
+                trace._persist_event_with_retry({}, attempts=attempts)
+
+
+if __name__ == "__main__":
+    unittest.main()
