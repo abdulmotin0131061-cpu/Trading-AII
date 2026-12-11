@@ -24,7 +24,7 @@ FORMAT_VERSION = 1
 
 def _backup_dir() -> Path:
     raw = os.getenv("GUARDIAN_BACKUP_DIR", "./guardian-backups")
-    return Path(raw).expanduser().resolve()
+    return Path(os.path.abspath(Path(raw).expanduser()))
 
 
 def _database_url() -> str:
@@ -81,6 +81,8 @@ def create_backup(*, now: datetime | None = None) -> dict[str, Any]:
     if stamp.tzinfo is None or stamp.utcoffset() is None:
         raise ValueError("backup timestamp must be timezone-aware")
     root = _backup_dir()
+    if root.is_symlink():
+        raise ValueError("backup directory must not be a symbolic link")
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
         root.chmod(0o700)
@@ -155,6 +157,8 @@ def verify_backup(path: str | Path) -> dict[str, Any]:
     if not archive.is_file() or not manifest_path.is_file():
         raise FileNotFoundError("backup archive or its manifest is missing")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise ValueError("backup manifest must be a JSON object")
     if manifest.get("format_version") != FORMAT_VERSION:
         raise ValueError("unsupported backup manifest version")
     if manifest.get("file") != archive.name:
@@ -192,15 +196,21 @@ def prune_backups(*, retention_days: int = 30, now: datetime | None = None) -> l
     cutoff = stamp.astimezone(timezone.utc) - timedelta(days=retention_days)
     removed: list[str] = []
     root = _backup_dir()
-    if not root.exists():
+    if root.is_symlink() or not root.exists() or not root.is_dir():
         return removed
     for archive in sorted(root.glob("guardian-*.dump")):
+        manifest_path = archive.with_suffix(".json")
+        if archive.is_symlink() or manifest_path.is_symlink():
+            continue
         try:
             verified = verify_backup(archive)
             created = datetime.fromisoformat(verified["created_at"])
             if created.tzinfo is None or created.astimezone(timezone.utc) >= cutoff:
                 continue
-            archive.with_suffix(".json").unlink()
+            # Recheck immediately before deletion; symlink swaps are never followed.
+            if archive.is_symlink() or manifest_path.is_symlink():
+                continue
+            manifest_path.unlink()
             archive.unlink()
             removed.append(archive.name)
         except (OSError, ValueError, RuntimeError, json.JSONDecodeError):
