@@ -18,3 +18,12 @@ The test suite now compares RSI, ATR, EMA, MACD and Bollinger intermediate value
 
 
 `calculate_indicator_snapshot()` composes RSI, ATR/TR, ADX/+DI/-DI, EMA crossover, MACD, Bollinger and VWAP into one aligned replay snapshot. It validates equal OHLCV lengths and marks the output as offline-only. This is a calculation aggregator, not the full source strategy and not a live integration.
+
+
+## Historical Similarity and ML Replay
+
+`guardian/strategy_replay.py` adds offline, deterministic formula replay for the source bot's named feature normalization, weighted feature distance, candidate eligibility/ranking, recency and similarity weights, weighted WIN/LOSS rate, Kish effective sample size, evidence classification, logistic-regression standardization and batch-gradient updates, and model inference contributions.
+
+Historical candidates must be explicitly supplied with symbol, side, timeframe, timezone-aware start time, completed status, decisive WIN/LOSS result and stored feature vector. Records at or after the decision timestamp, pending results, wrong market keys, draws, malformed feature JSON and invalid feature vectors are excluded with reasons. The module does not query SQL or call the source bot. ML fitting reports in-sample accuracy only; it does not establish out-of-sample performance or probability calibration.
+
+This is a mathematical replay primitive, not yet a full end-to-end strategy replay. The production SQL filter, exact source configuration/runtime values, source-generated setup features from full candle frames, live model cache/persistence and decision orchestration still need pinned fixture comparisons before claiming complete parity. No live trading path was changed.
