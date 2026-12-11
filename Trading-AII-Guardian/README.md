@@ -411,7 +411,9 @@ write to the source database. Trace IDs must be valid UUIDs; the outcome time
 must be explicitly present and timezone-aware; symbol/timeframe and finite
 prices are required. Result/price mismatches remain visible in the observation
 count but are excluded from matched win/loss/draw rates and average gross return.
-Repeated syncs are idempotent, including mismatch counters. The worker
+The Telegram summary also shows the ten largest integrity-matched asset/timeframe
+segments; mismatched outcomes are excluded from every segment. Repeated syncs
+are idempotent, including mismatch counters. The worker
 queries Guardian-owned storage for unledgered outcome/decision pairs rather
 than relying on a rolling 48-hour event window. It processes bounded batches
 and resumes from the remaining unledgered records after restart.
