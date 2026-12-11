@@ -114,6 +114,25 @@ class LLMAnalysisTests(unittest.TestCase):
         self.assertNotIn("NEVER_ALLOWED", rendered)
         self.assertIn("[REDACTED]", rendered)
 
+    def test_prior_memory_is_bounded_and_not_treated_as_proof(self):
+        summary = _issue_summary({
+            "title": "Repeated issue",
+            "historical_context": {
+                "prior_occurrence_count": 3,
+                "prior_diagnoses": [{"hypothesis_summary": "api_key=SHOULD_NOT_LEAK",
+                                     "confidence_band": "correlation_only"}],
+                "prior_decisions": [{"decision": "rejected", "proposal_id": "proposal-1"}],
+                "prior_validations": [{"market_symbol": "EUR/USD", "sample_count": 80}],
+                "private_payload": "NEVER_INCLUDE",
+            },
+        })
+        rendered = str(summary)
+        self.assertIn("prior_occurrence_count", rendered)
+        self.assertIn("rejected", rendered)
+        self.assertNotIn("SHOULD_NOT_LEAK", rendered)
+        self.assertNotIn("NEVER_INCLUDE", rendered)
+        self.assertIn("not proof", rendered)
+
     def test_provider_circuit_breaker_opens_after_repeated_failures(self):
         from guardian.llm_analysis import _provider_result, _provider_available
         with patch("guardian.llm_analysis.time.monotonic", return_value=100.0):
