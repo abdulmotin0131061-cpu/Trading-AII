@@ -88,5 +88,44 @@ class PureIndicatorTests(unittest.TestCase):
             macd_series([1, 2], fast_span=1.5, slow_span=3, signal_span=2)
 
 
+    def test_adx_components_insufficient_gate_and_finite_trend(self):
+        from guardian.indicators import wilder_adx_components
+        self.assertEqual(
+            wilder_adx_components([2, 3, 4], [1, 2, 3], [1.5, 2.5, 3.5], period=1),
+            (None, None, None),
+        )
+        high = [10 + i * 1.5 for i in range(10)]
+        low = [h - 1 for h in high]
+        close = [(h + l) / 2 for h, l in zip(high, low)]
+        adx, plus_di, minus_di = wilder_adx_components(high, low, close, period=2)
+        self.assertIsNotNone(adx)
+        self.assertGreaterEqual(adx, 0)
+        self.assertGreater(plus_di, minus_di)
+
+    def test_adx_rejects_bad_series(self):
+        from guardian.indicators import wilder_adx_components
+        with self.assertRaises(ValueError):
+            wilder_adx_components([2, 1], [1, 2], [1.5, 1.5], period=1)
+
+    def test_bollinger_population_standard_deviation_and_warmup(self):
+        from guardian.indicators import bollinger_series
+        self.assertEqual(bollinger_series([1, 2], period=3)["status"], "UNAVAILABLE")
+        result = bollinger_series([1, 2, 3, 4], period=4)
+        self.assertAlmostEqual(result["middle"], 2.5)
+        self.assertAlmostEqual(result["std"], (1.25) ** 0.5)
+        self.assertAlmostEqual(result["upper"], 2.5 + 2 * (1.25) ** 0.5)
+
+    def test_vwap_sanitizes_invalid_volume_and_reports_direction(self):
+        from guardian.indicators import vwap_series
+        result = vwap_series(
+            [11, 12, 13], [9, 10, 11], [10, 11, 12], [1, None, 3]
+        )
+        expected = (((10 + 9 + 11) / 3) * 1 + ((13 + 11 + 12) / 3) * 3) / 4
+        self.assertAlmostEqual(result["vwap"], expected)
+        self.assertEqual(result["signal"], "BUY")
+        unavailable = vwap_series([2], [1], [1.5], [0])
+        self.assertEqual(unavailable["status"], "UNAVAILABLE")
+
+
 if __name__ == "__main__":
     unittest.main()
