@@ -36,6 +36,7 @@ _AUDIT_WORKER_THREAD: threading.Thread | None = None
 _WRITER_STATS_LOCK = threading.Lock()
 _WRITER_STATS = {
     "persisted_events": 0, "persistence_failures": 0, "dropped_events": 0,
+    "persistence_retry_attempts": 0,
     "last_success_at": None, "last_error_at": None,
 }
 
@@ -54,6 +55,8 @@ def _persist_event_with_retry(payload: dict[str, Any], *, attempts: int = 3) -> 
                 logger.exception("Guardian audit write failed after %s attempts; local event log retained",
                                  attempts)
                 return False
+            with _WRITER_STATS_LOCK:
+                _WRITER_STATS["persistence_retry_attempts"] += 1
             time.sleep(min(0.5 * (2 ** attempt), 2.0))
     return False
 
