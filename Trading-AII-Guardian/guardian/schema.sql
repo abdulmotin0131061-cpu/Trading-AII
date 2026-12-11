@@ -75,8 +75,16 @@ CREATE TABLE IF NOT EXISTS guardian_validation_runs (
     symbol TEXT NOT NULL,
     side TEXT NOT NULL,
     timeframe TEXT NOT NULL,
+    proposal_id TEXT NULL,
+    source_commit_sha TEXT NULL,
+    dataset_sha256 TEXT NULL,
+    reproducible BOOLEAN NULL,
     report JSONB NOT NULL
 );
+ALTER TABLE guardian_validation_runs ADD COLUMN IF NOT EXISTS proposal_id TEXT NULL;
+ALTER TABLE guardian_validation_runs ADD COLUMN IF NOT EXISTS source_commit_sha TEXT NULL;
+ALTER TABLE guardian_validation_runs ADD COLUMN IF NOT EXISTS dataset_sha256 TEXT NULL;
+ALTER TABLE guardian_validation_runs ADD COLUMN IF NOT EXISTS reproducible BOOLEAN NULL;
 CREATE INDEX IF NOT EXISTS idx_guardian_validation_run_at
     ON guardian_validation_runs(run_at DESC);
 
