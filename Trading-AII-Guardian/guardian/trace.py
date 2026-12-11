@@ -104,7 +104,7 @@ _SECRET_KEY_PARTS = (
 )
 _QUERY_SECRET = re.compile(
     r"(?i)([?&](?:x-api-key|apikey|api_key|access_token|refresh_token|"
-    r"client_secret|token|password|passwd|secret|signature|sig|auth)=)[^&\\s]+"
+    r"client_secret|token|password|passwd|secret|signature|sig|auth)=)[^&\s]+"
 )
 _TELEGRAM_TOKEN = re.compile(r"(?i)(bot)\d{6,}:[A-Za-z0-9_-]{20,}")
 _URL_CREDENTIALS = re.compile(r"(?i)([a-z][a-z0-9+.-]*://[^:/@\s]+:)[^@/\s]+(@)")
