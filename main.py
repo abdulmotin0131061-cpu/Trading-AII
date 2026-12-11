@@ -3791,19 +3791,31 @@ def _train_ml_model(symbol, side, now):
 
 
 
+    class_counts = {"WIN": int(np.sum(y == 1)), "LOSS": int(np.sum(y == 0))}
     if len(np.unique(y)) < 2:
-
+        _guardian_formula_trace("ml.train", "training_class_diversity_gate",
+            inputs={"valid_training_rows": len(X_list), "class_counts": class_counts},
+            decision={"accepted": False, "reason": "both_WIN_and_LOSS_required"})
         return {"status": "INSUFFICIENT_CLASS_DIVERSITY", "samples": len(X_list)}
 
-
+    _guardian_formula_trace("ml.train", "training_class_diversity_check",
+        inputs={"valid_training_rows": len(X_list), "class_counts": class_counts},
+        decision={"accepted": True, "both_classes_present": True})
 
     weights, bias, train_accuracy = _fit_logistic_regression(X, y)
-
-    _save_ml_model(symbol, side, weights, bias, FEATURE_NAMES, len(X_list), train_accuracy)
-
-
-
-    return {"status": "TRAINED", "samples": len(X_list), "train_accuracy": train_accuracy}
+    persisted = _save_ml_model(symbol, side, weights, bias, FEATURE_NAMES, len(X_list), train_accuracy)
+    _guardian_formula_trace("ml.train", "trained_model_persistence_result",
+        inputs={"symbol": symbol, "side": side, "samples": len(X_list),
+                "train_accuracy": train_accuracy},
+        outputs={"database_persistence_succeeded": bool(persisted)},
+        decision={"model_available_for_live_prediction": bool(persisted),
+                  "status": "TRAINED" if persisted else "TRAINED_NOT_PERSISTED"},
+        status="ok" if persisted else "error")
+    if not persisted:
+        return {"status": "TRAINED_NOT_PERSISTED", "samples": len(X_list),
+                "train_accuracy": train_accuracy, "persisted": False}
+    return {"status": "TRAINED", "samples": len(X_list),
+            "train_accuracy": train_accuracy, "persisted": True}
 
 
 
@@ -3837,7 +3849,9 @@ def ml_predict(symbol, side, features):
     """
 
     if not ML_ENABLED:
-
+        _guardian_formula_trace("ml.predict", "ml_enabled_gate",
+            inputs={"ml_enabled": ML_ENABLED},
+            decision={"prediction_available": False, "reason": "ml_disabled"})
         return {"status": "DISABLED", "probability": None}
 
 
@@ -3865,13 +3879,19 @@ def ml_predict(symbol, side, features):
 
 
     if model is None:
-
+        _guardian_formula_trace("ml.predict", "model_availability_gate",
+            inputs={"symbol": symbol, "side": side, "cache_hit": False},
+            decision={"prediction_available": False, "reason": "model_not_found"})
         return {"status": "UNAVAILABLE", "probability": None}
 
 
 
-    if int(model.get("training_samples", 0)) < ML_MIN_TRAINING_SAMPLES:
-
+    training_samples = int(model.get("training_samples", 0))
+    if training_samples < ML_MIN_TRAINING_SAMPLES:
+        _guardian_formula_trace("ml.predict", "minimum_model_training_samples_gate",
+            inputs={"training_samples": training_samples},
+            parameters={"minimum_training_samples": ML_MIN_TRAINING_SAMPLES},
+            decision={"prediction_available": False, "reason": "insufficient_training_samples"})
         return {"status": "INSUFFICIENT_TRAINING_DATA", "probability": None}
 
 
@@ -3884,8 +3904,11 @@ def ml_predict(symbol, side, features):
 
             weights_raw = json.loads(weights_raw)
 
-        except (TypeError, ValueError):
-
+        except (TypeError, ValueError) as exc:
+            _guardian_formula_trace("ml.predict", "model_weight_json_validation",
+                outputs={"error_type": type(exc).__name__},
+                decision={"prediction_available": False, "reason": "invalid_weight_json"},
+                status="error")
             return {"status": "UNAVAILABLE", "probability": None}
 
 
@@ -3925,9 +3948,13 @@ def ml_predict(symbol, side, features):
                           "train_accuracy_is_not_out_of_sample_accuracy": True})
 
     except Exception as exc:
-
-        print(f"ML Predict Error: {exc}")
-
+        _guardian_formula_trace("ml.predict", "prediction_vector_or_formula_failure",
+            inputs={"symbol": symbol, "side": side,
+                    "feature_count": len(feature_names) if isinstance(feature_names, (list, tuple)) else None},
+            outputs={"error_type": type(exc).__name__},
+            decision={"prediction_available": False, "reason": "invalid_model_or_feature_vector"},
+            status="error")
+        print(f"ML Predict Error: {type(exc).__name__}")
         return {"status": "UNAVAILABLE", "probability": None}
 
 
