@@ -72,3 +72,12 @@ A successful archive listing proves archive readability, not that a complete
 application recovery has been tested. Periodic isolated restore drills remain
 required. No live restore, database cutover, encryption, off-site copy or
 scheduled backup has been performed by this code change.
+
+## Backup storage health
+
+When the optional scheduler is enabled, Guardian health checks verify that the
+configured backup directory exists, is a directory, is writable, and has
+available disk space. This is only a path/space check: it cannot prove that a
+Railway volume or host mount is durable, encrypted, replicated off-site, or
+recoverable. Keep those properties in the deployment checklist and perform a
+separate restore drill before relying on backups.
