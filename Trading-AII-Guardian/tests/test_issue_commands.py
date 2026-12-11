@@ -249,16 +249,20 @@ class IssueCommandTests(unittest.TestCase):
             "pooled_out_of_sample_metrics": {"accuracy_percent": 60.0,
                 "majority_baseline_accuracy_percent": 52.0, "brier_score": 0.2, "log_loss": 0.6},
             "persistence_status": "SAVED_TO_GUARDIAN_DATABASE",
+            "reproducible": True, "sandbox_status": "REPRODUCIBLE_FOR_HUMAN_REVIEW",
+            "source_version": {"commit_sha": "c" * 40},
+            "dataset_sha256": "d" * 64, "proposal_sha256": "p" * 64,
+            "replay_sha256": "r" * 64,
         }
         with patch.object(issue_commands, "get_improvement_proposal", return_value=proposal), \
              patch.object(issue_commands, "update_improvement_proposal_status") as status, \
-             patch.object(issue_commands, "run_source_walk_forward", return_value=report) as run:
+             patch.object(issue_commands, "run_proposal_sandbox", return_value=report) as run:
             reply = issue_commands._reply_for_command(
                 f"/run-validation {proposal_id} EUR/USD BUY 1min"
             )
         status.assert_called_once_with(proposal_id, "testing",
-            "User-approved read-only walk-forward validation started for EUR/USD BUY 1min")
-        run.assert_called_once_with("EUR/USD", "BUY", "1min")
+            "User-approved pinned reproducibility sandbox started for EUR/USD BUY 1min")
+        run.assert_called_once_with(proposal, "EUR/USD", "BUY", "1min")
         self.assertIn("Proposal remains in testing", reply)
         self.assertIn("full strategy backtest নয়", reply)
 
@@ -272,11 +276,15 @@ class IssueCommandTests(unittest.TestCase):
             "pooled_out_of_sample_metrics": {"accuracy_percent": 59.0,
                 "majority_baseline_accuracy_percent": 51.0, "brier_score": 0.24, "log_loss": 0.63},
             "persistence_status": "SAVED_TO_GUARDIAN_DATABASE",
+            "reproducible": True, "sandbox_status": "REPRODUCIBLE_FOR_HUMAN_REVIEW",
+            "source_version": {"commit_sha": "c" * 40},
+            "dataset_sha256": "d" * 64, "proposal_sha256": "p" * 64,
+            "replay_sha256": "r" * 64,
         }
         with (
             patch.object(issue_commands, "get_improvement_proposal", return_value=proposal),
             patch.object(issue_commands, "update_improvement_proposal_status"),
-            patch.object(issue_commands, "run_source_walk_forward", return_value=report),
+            patch.object(issue_commands, "run_proposal_sandbox", return_value=report),
             patch.object(issue_commands, "record_memory_event") as save,
         ):
             issue_commands._reply_for_command(
@@ -293,7 +301,7 @@ class IssueCommandTests(unittest.TestCase):
         with (
             patch.object(issue_commands, "get_improvement_proposal", return_value=proposal),
             patch.object(issue_commands, "update_improvement_proposal_status") as status,
-            patch.object(issue_commands, "run_source_walk_forward",
+            patch.object(issue_commands, "run_proposal_sandbox",
                          side_effect=RuntimeError("private database url")),
             patch.object(issue_commands, "record_memory_event") as save,
         ):
