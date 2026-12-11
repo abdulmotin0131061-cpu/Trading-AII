@@ -20,6 +20,8 @@ def _section(event: dict[str, Any], name: str) -> dict[str, Any]:
 
 
 def _finite_positive(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
     try:
         number = float(value)
     except (TypeError, ValueError):
@@ -179,6 +181,9 @@ def paper_summary(days: int = 30) -> dict[str, Any]:
     if not 1 <= days <= 365:
         raise ValueError("days must be between 1 and 365")
     with _connect() as conn:
+        # Keep headline metrics and segment breakdown on one consistent,
+        # read-only snapshot while new observations may be arriving.
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         row = conn.execute(
             """SELECT COUNT(*),
                       COUNT(*) FILTER (WHERE result_integrity='MATCH'),
@@ -191,8 +196,6 @@ def paper_summary(days: int = 30) -> dict[str, Any]:
                WHERE occurred_at >= NOW() - (%s * INTERVAL '1 day')""",
             (days,),
         ).fetchone()
-    total, matched_total, wins, losses, draws, avg_return, mismatches = row
-    with _connect() as conn:
         segment_rows = conn.execute(
             """SELECT symbol, timeframe, COUNT(*),
                       COUNT(*) FILTER (WHERE result='WIN'),
