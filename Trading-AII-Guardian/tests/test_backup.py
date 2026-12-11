@@ -71,9 +71,9 @@ class BackupTests(unittest.TestCase):
                     Path(command[command.index("--file") + 1]).write_bytes(b"postgres custom archive")
                     return type("Result", (), {"stdout": ""})()
                 return type("Result", (), {"stdout": "TABLE DATA public guardian_trace_events"})()
-            with patch.object(backup, "_backup_dir", return_value=Path(folder)), \\
-                 patch.object(backup, "_pg_environment", return_value={"PGDATABASE": "guardian_db"}), \\
-                 patch.object(backup.shutil, "which", return_value="/usr/bin/tool"), \\
+            with patch.object(backup, "_backup_dir", return_value=Path(folder)), \
+                 patch.object(backup, "_pg_environment", return_value={"PGDATABASE": "guardian_db"}), \
+                 patch.object(backup.shutil, "which", return_value="/usr/bin/tool"), \
                  patch.object(backup, "_run", side_effect=fake_run) as run:
                 manifest = backup.create_backup(
                     now=datetime.fromisoformat("2026-12-11T10:00:00+00:00")
