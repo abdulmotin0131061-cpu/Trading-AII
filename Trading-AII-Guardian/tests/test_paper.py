@@ -6,7 +6,7 @@ from guardian.paper import build_paper_observation
 class PaperObservationTests(unittest.TestCase):
     def setUp(self):
         self.decision = {
-            "trace_id": "trace-1", "component": "decision.final",
+            "trace_id": "12345678-1234-5678-1234-567812345678", "component": "decision.final",
             "symbol": "EUR/USD", "timeframe": "1min",
             "decision": {"final_decision": "BUY"},
             "outputs": {"final": {"combined_confidence": 72.5}},
@@ -45,7 +45,7 @@ class PaperObservationTests(unittest.TestCase):
         self.assertIsNone(build_paper_observation(self.decision, self.outcome))
 
     def test_unmatched_trace_is_not_counted(self):
-        self.outcome["trace_id"] = "another-trace"
+        self.outcome["trace_id"] = "87654321-4321-8765-4321-876543218765"
         self.assertIsNone(build_paper_observation(self.decision, self.outcome))
 
     def test_no_trade_decision_is_not_counted(self):
@@ -54,6 +54,21 @@ class PaperObservationTests(unittest.TestCase):
 
     def test_invalid_or_non_positive_prices_are_rejected(self):
         self.outcome["inputs"]["entry_price"] = 0
+        self.assertIsNone(build_paper_observation(self.decision, self.outcome))
+
+    def test_missing_or_naive_timestamp_is_rejected(self):
+        self.outcome.pop("occurred_at")
+        self.assertIsNone(build_paper_observation(self.decision, self.outcome))
+        self.outcome["occurred_at"] = "2026-12-11T08:00:00"
+        self.assertIsNone(build_paper_observation(self.decision, self.outcome))
+
+    def test_malformed_trace_id_is_rejected(self):
+        self.decision["trace_id"] = "not-a-uuid"
+        self.outcome["trace_id"] = "not-a-uuid"
+        self.assertIsNone(build_paper_observation(self.decision, self.outcome))
+
+    def test_missing_symbol_or_timeframe_is_rejected(self):
+        self.decision["symbol"] = ""
         self.assertIsNone(build_paper_observation(self.decision, self.outcome))
 
 
