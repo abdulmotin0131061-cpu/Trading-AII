@@ -4066,65 +4066,71 @@ def maybe_retrain_ml_models(now):
 
 @trace_function("decision.final")
 def make_final_decision(side, indicator_confidence, historical_evidence, ml_result):
-
-    components = [("indicator", _clamp(indicator_confidence, 0.0, 100.0), FINAL_WEIGHT_INDICATOR)]
-
-
+    indicator_value = _clamp(indicator_confidence, 0.0, 100.0)
+    components = [("indicator", indicator_value, FINAL_WEIGHT_INDICATOR)]
+    component_evidence = [{
+        "layer": "indicator", "status": "AVAILABLE",
+        "raw_value": indicator_confidence, "clamped_value": indicator_value,
+        "configured_weight": FINAL_WEIGHT_INDICATOR, "included": True,
+        "exclusion_reason": None,
+    }]
 
     hist_status = historical_evidence.get("evidence_status", "INSUFFICIENT")
-
     hist_rate = historical_evidence.get("recent_weighted_win_rate")
-
-
-
-    if hist_status in {"MODERATE", "STRONG"} and hist_rate is not None:
-
-        components.append(("historical", _clamp(hist_rate, 0.0, 100.0), FINAL_WEIGHT_HISTORICAL))
-
-    else:
-
-        components.append(("historical", None, 0.0))
-
-
+    hist_eligible = hist_status in {"MODERATE", "STRONG"} and hist_rate is not None
+    hist_value = _clamp(hist_rate, 0.0, 100.0) if hist_eligible else None
+    hist_reason = None if hist_eligible else (
+        "historical_rate_missing" if hist_rate is None else "evidence_status_below_MODERATE"
+    )
+    components.append(("historical", hist_value,
+                       FINAL_WEIGHT_HISTORICAL if hist_eligible else 0.0))
+    component_evidence.append({
+        "layer": "historical", "status": hist_status, "raw_value": hist_rate,
+        "clamped_value": hist_value, "configured_weight": FINAL_WEIGHT_HISTORICAL,
+        "included": hist_eligible, "exclusion_reason": hist_reason,
+    })
 
     ml_status = ml_result.get("status")
-
     ml_probability = ml_result.get("probability")
+    ml_eligible = ml_status == "AVAILABLE" and ml_probability is not None
+    ml_value = _clamp(ml_probability, 0.0, 100.0) if ml_eligible else None
+    ml_reason = None if ml_eligible else (
+        "probability_missing" if ml_probability is None else "ml_status_not_AVAILABLE"
+    )
+    components.append(("ml", ml_value, FINAL_WEIGHT_ML if ml_eligible else 0.0))
+    component_evidence.append({
+        "layer": "ml", "status": ml_status, "raw_value": ml_probability,
+        "clamped_value": ml_value, "configured_weight": FINAL_WEIGHT_ML,
+        "included": ml_eligible, "exclusion_reason": ml_reason,
+    })
 
-
-
-    if ml_status == "AVAILABLE" and ml_probability is not None:
-
-        components.append(("ml", _clamp(ml_probability, 0.0, 100.0), FINAL_WEIGHT_ML))
-
-    else:
-
-        components.append(("ml", None, 0.0))
-
-
-
-    total_weight = sum(w for _, value, w in components if value is not None)
-    weighted_terms = [{"layer": name, "value": value, "configured_weight": weight,
-                       "used": value is not None, "weighted_value": (value * weight if value is not None else None)}
-                      for name, value, weight in components]
-
-
-
+    total_weight = sum(weight for _, value, weight in components if value is not None)
+    weighted_terms = [
+        {"layer": name, "value": value, "configured_weight": weight,
+         "used": value is not None,
+         "weighted_value": value * weight if value is not None else None}
+        for name, value, weight in components
+    ]
+    weighted_numerator = sum(value * weight for _, value, weight in components
+                             if value is not None)
     if total_weight <= 0:
-
-        combined_confidence = _clamp(indicator_confidence, 0.0, 100.0)
-
+        combined_confidence = indicator_value
+        aggregation_mode = "indicator_fallback_no_available_weight"
     else:
+        combined_confidence = weighted_numerator / total_weight
+        aggregation_mode = "renormalized_available_evidence"
 
-        combined_confidence = sum(value * w for _, value, w in components if value is not None) / total_weight
+    veto = (hist_status == "STRONG" and hist_rate is not None
+            and hist_rate < FINAL_HISTORICAL_VETO_WIN_RATE)
+    confidence_passed = combined_confidence >= FINAL_MIN_COMBINED_CONFIDENCE
+    decision = side if (not veto and confidence_passed) else "NO_TRADE"
+    if veto:
+        decision_reason = "strong_historical_evidence_veto"
+    elif not confidence_passed:
+        decision_reason = "combined_confidence_below_minimum"
+    else:
+        decision_reason = "confidence_passed_and_no_veto"
 
-
-
-    veto = hist_status == "STRONG" and hist_rate is not None and hist_rate < FINAL_HISTORICAL_VETO_WIN_RATE
-
-
-
-    decision = side if (not veto and combined_confidence >= FINAL_MIN_COMBINED_CONFIDENCE) else "NO_TRADE"
     _guardian_formula_trace("decision.final", "weighted_evidence_aggregation_and_veto",
         inputs={"requested_side": side, "indicator_confidence": indicator_confidence,
                 "historical_status": hist_status, "historical_rate": hist_rate,
@@ -4133,23 +4139,23 @@ def make_final_decision(side, indicator_confidence, historical_evidence, ml_resu
                     "historical_weight": FINAL_WEIGHT_HISTORICAL, "ml_weight": FINAL_WEIGHT_ML,
                     "minimum_combined_confidence": FINAL_MIN_COMBINED_CONFIDENCE,
                     "historical_veto_threshold": FINAL_HISTORICAL_VETO_WIN_RATE},
-        intermediates={"weighted_components": weighted_terms, "total_available_weight": total_weight,
+        intermediates={"component_eligibility": component_evidence,
+                       "weighted_components": weighted_terms,
+                       "weighted_numerator": weighted_numerator,
+                       "total_available_weight": total_weight,
+                       "aggregation_mode": aggregation_mode,
                        "veto_condition": "STRONG historical evidence and win rate below veto threshold",
                        "historical_veto": veto, "combined_confidence_unrounded": combined_confidence},
         outputs={"decision": decision, "combined_confidence": round(float(combined_confidence), 2)},
-        decision={"vetoed": veto, "confidence_gate_passed":
-                  combined_confidence >= FINAL_MIN_COMBINED_CONFIDENCE,
+        decision={"reason": decision_reason, "vetoed": veto,
+                  "confidence_gate_passed": confidence_passed,
                   "trade_allowed": decision != "NO_TRADE"})
     return {
-
         "decision": decision,
-
         "combined_confidence": round(float(combined_confidence), 2),
-
         "historical_vetoed": bool(veto),
-
-        "components": {name: (round(value, 2) if value is not None else None) for name, value, _ in components},
-
+        "components": {name: (round(value, 2) if value is not None else None)
+                       for name, value, _ in components},
     }
 
 
