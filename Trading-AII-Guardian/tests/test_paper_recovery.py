@@ -21,6 +21,7 @@ class PendingPaperTraceRecoveryTests(unittest.TestCase):
         self.assertIn("NOT EXISTS", query)
         self.assertIn("guardian_paper_observations", query)
         self.assertIn("decision.component='decision.final'", query)
+        self.assertNotIn("occurred_at >=", query)
         self.assertEqual(params, (25,))
 
     def test_rejects_unbounded_or_zero_batch_sizes(self):
