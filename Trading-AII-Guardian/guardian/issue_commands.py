@@ -52,7 +52,7 @@ def _reply_for_command(text: str) -> str | None:
             "/fixed guardian-<24hex> [note] — you report a fix; Guardian has NOT verified it\n"
             "/reopen guardian-<24hex> [note] — ask Guardian to investigate again\n"
             "/proposals — show saved improvement proposals\n"
-            "/approve-test guardian-proposal-<12hex> — approve isolated testing only\n"            "/run-validation guardian-proposal-<12hex> SYMBOL BUY|SELL TIMEFRAME — run approved read-only walk-forward validation\n"
+            "/approve-test guardian-proposal-<12hex> — approve isolated testing only\n"            "/run-validation guardian-proposal-<12hex> SYMBOL BUY|SELL TIMEFRAME — run approved pinned reproducibility sandbox\n"
             "/reject-proposal guardian-proposal-<12hex> — reject the proposal\n"
             "/mode — show current mode\n"
             "/mode observer|investigator|improvement — change Guardian operating mode\n"
@@ -326,7 +326,7 @@ def _reply_for_command(text: str) -> str | None:
         except (ValueError, KeyError) as exc:
             return f"Proposal state পরিবর্তন করা যায়নি ({type(exc).__name__})।"
         try:
-            report = run_source_walk_forward(symbol, side, timeframe)
+            report = run_proposal_sandbox(proposal, symbol, side, timeframe)
         except Exception as exc:
             try:
                 update_improvement_proposal_status(
