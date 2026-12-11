@@ -119,7 +119,11 @@ def build_paper_observation(
 
 
 def sync_paper_ledger(events: list[dict[str, Any]]) -> dict[str, int]:
-    """Pair decision and committed outcome traces; inserts are idempotent."""
+    """Pair decision and committed outcomes in one idempotent DB transaction.
+
+    Invalid/incomplete pairs are skipped before opening a database connection.
+    A database error aborts the batch so the worker can retry it safely.
+    """
     decisions: dict[str, dict[str, Any]] = {}
     outcomes: dict[str, dict[str, Any]] = {}
     for event in events:
@@ -133,38 +137,41 @@ def sync_paper_ledger(events: list[dict[str, Any]]) -> dict[str, int]:
         elif event.get("component") == "outcome.verification":
             outcomes[trace_id] = event
 
-    inserted = mismatches = skipped = 0
+    observations = []
+    skipped = 0
     for trace_id, outcome in outcomes.items():
         decision = decisions.get(trace_id)
-        if not decision:
+        observation = build_paper_observation(decision, outcome) if decision else None
+        if observation is None:
             skipped += 1
-            continue
-        observation = build_paper_observation(decision, outcome)
-        if not observation:
-            skipped += 1
-            continue
+        else:
+            observations.append(observation)
+
+    inserted = mismatches = 0
+    if observations:
         with _connect() as conn:
-            row = conn.execute(
-                """INSERT INTO guardian_paper_observations
-                   (trace_id, symbol, side, timeframe, decision, result,
-                    entry_price, exit_price, gross_return_percent,
-                    result_integrity, occurred_at, combined_confidence, source)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                   ON CONFLICT (trace_id) DO NOTHING
-                   RETURNING trace_id""",
-                (
-                    observation["trace_id"], observation["symbol"], observation["side"],
-                    observation["timeframe"], observation["decision"], observation["result"],
-                    observation["entry_price"], observation["exit_price"],
-                    observation["gross_return_percent"], observation["result_integrity"],
-                    datetime.fromisoformat(observation["occurred_at"]),
-                    observation["combined_confidence"], observation["source"],
-                ),
-            ).fetchone()
-        if row:
-            inserted += 1
-            if observation["result_integrity"] != "MATCH":
-                mismatches += 1
+            for observation in observations:
+                row = conn.execute(
+                    """INSERT INTO guardian_paper_observations
+                       (trace_id, symbol, side, timeframe, decision, result,
+                        entry_price, exit_price, gross_return_percent,
+                        result_integrity, occurred_at, combined_confidence, source)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       ON CONFLICT (trace_id) DO NOTHING
+                       RETURNING trace_id""",
+                    (
+                        observation["trace_id"], observation["symbol"], observation["side"],
+                        observation["timeframe"], observation["decision"], observation["result"],
+                        observation["entry_price"], observation["exit_price"],
+                        observation["gross_return_percent"], observation["result_integrity"],
+                        datetime.fromisoformat(observation["occurred_at"]),
+                        observation["combined_confidence"], observation["source"],
+                    ),
+                ).fetchone()
+                if row:
+                    inserted += 1
+                    if observation["result_integrity"] != "MATCH":
+                        mismatches += 1
     return {"inserted": inserted, "mismatches": mismatches, "skipped": skipped}
 
 
