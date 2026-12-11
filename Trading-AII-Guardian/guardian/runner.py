@@ -1,6 +1,7 @@
 """Standalone Guardian worker. Run as a separate process from the trading bot."""
 from __future__ import annotations
 import logging
+import hashlib
 import os
 import time
 from datetime import datetime, timedelta, timezone
@@ -8,6 +9,7 @@ from zoneinfo import ZoneInfo
 from .audit_store import initialize_database, _connect, claim_issue_notification, release_issue_notification, last_sent_daily_report_day
 from .analysis import analyze_recent_events, format_diagnosis
 from .issue_tracker import record_issue
+from .memory import learning_context, record_memory_event
 from .notifications import send_telegram
 from .llm_analysis import analyze_issue_with_llm
 from .reports import build_daily_report, send_daily_report
@@ -175,11 +177,42 @@ def run_once():
             continue
         issue_status = current_issue["status"]
         severity = str(current_issue["severity"]).lower()
+        prior_context = {}
+        if mode in {"investigator", "improvement"} and severity in {"warning", "critical"}:
+            try:
+                prior_context = learning_context(issue_id, limit=30)
+            except Exception as exc:
+                logger.warning("Could not load prior audit memory for %s (%s)",
+                               issue_id, type(exc).__name__)
         investigation = (
-            investigate_issue(finding, events)
+            investigate_issue(finding, events, prior_context=prior_context)
             if mode in {"investigator", "improvement"} and severity in {"warning", "critical"}
             else None
         )
+        if investigation:
+            hypotheses = investigation.get("hypotheses") or []
+            first = hypotheses[0] if hypotheses else {}
+            latest = str((finding.get("evidence") or {}).get("latest_event_at") or "")
+            key_suffix = latest or hashlib.sha256(
+                str(first.get("candidate", "no-hypothesis")).encode("utf-8")
+            ).hexdigest()[:16]
+            try:
+                record_memory_event(
+                    issue_id=issue_id, fingerprint=issue_id.removeprefix("guardian-"),
+                    event_kind="diagnosis_recorded",
+                    event_key=f"diagnosis:{issue_id}:{key_suffix}"[:200],
+                    metadata={
+                        "component": finding.get("component"),
+                        "symptom": finding.get("symptom"),
+                        "hypothesis_count": len(hypotheses),
+                        "confidence_band": first.get("confidence", "unknown"),
+                        "hypothesis_summary": first.get("candidate", "No hypothesis recorded"),
+                        "latest_event_at": latest,
+                    },
+                )
+            except Exception as exc:
+                logger.warning("Could not persist diagnosis memory for %s (%s)",
+                               issue_id, type(exc).__name__)
         proposal_id = None
         if mode == "improvement" and investigation:
             proposal = build_improvement_proposal(finding, issue_id, investigation)
@@ -228,8 +261,10 @@ def run_once():
                     "\n\nImprovement proposal saved: " + proposal_id
                     + "\nApprove isolated testing only with: /approve-test " + proposal_id
                 )
+            llm_finding = dict(finding)
+            llm_finding["historical_context"] = prior_context
             ai_hypotheses = (
-                analyze_issue_with_llm(finding)
+                analyze_issue_with_llm(llm_finding)
                 if mode in {"investigator", "improvement"} else None
             )
             if ai_hypotheses:
