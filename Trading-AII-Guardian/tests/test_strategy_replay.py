@@ -113,5 +113,32 @@ class StrategyReplayTests(unittest.TestCase):
         )["status"], "UNAVAILABLE")
 
 
+    def test_source_setup_feature_builder_matches_expected_formula_steps(self):
+        from guardian.strategy_replay import build_setup_features_from_snapshot
+        close = [100 + i * 0.5 for i in range(60)]
+        volume = [100 + i for i in range(60)]
+        indicator = {
+            "rsi": 60, "adx_val": 25, "vwap": 112,
+            "upper": 135, "lower": 120,
+            "directional_votes": {"BUY": 3, "SELL": 1},
+            "confidence": 72, "candle_strength": 0.8, "trend_strength": 0.7,
+            "atr": 1.5,
+        }
+        result = build_setup_features_from_snapshot(close, indicator, volume=volume)
+        self.assertEqual(result["feature_count"], 15)
+        self.assertAlmostEqual(result["raw_features"]["rsi_norm"], 60)
+        self.assertAlmostEqual(result["raw_features"]["volume_ratio_norm"], 159 / 149.5)
+        self.assertAlmostEqual(result["features"]["directional_confidence_norm"], 0.72)
+        self.assertAlmostEqual(result["intermediates"]["atr_percent"], 1.5 / close[-1] * 100)
+        self.assertIn("ATR is consumed", result["parity_note"])
+
+    def test_source_setup_feature_builder_rejects_invalid_candle_series(self):
+        from guardian.strategy_replay import build_setup_features_from_snapshot
+        with self.assertRaises(ValueError):
+            build_setup_features_from_snapshot([], {})
+        with self.assertRaises(ValueError):
+            build_setup_features_from_snapshot([1, 2], {}, volume=[1])
+
+
 if __name__ == "__main__":
     unittest.main()
