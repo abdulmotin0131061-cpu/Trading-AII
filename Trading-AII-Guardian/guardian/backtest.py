@@ -128,6 +128,11 @@ def run_walk_forward(records: list[dict[str, Any]], *, min_train: int = 50,
             })
         except (KeyError, TypeError, ValueError):
             rejected += 1
+    if min_train < 10 or test_window < 1 or max_folds < 1:
+        raise ValueError("min_train must be >=10, test_window and max_folds must be positive")
+    if (not math.isfinite(learning_rate) or learning_rate <= 0
+            or not math.isfinite(l2) or l2 < 0 or iterations < 1):
+        raise ValueError("learning_rate must be finite and positive; l2 finite and non-negative; iterations positive")
     cleaned.sort(key=lambda row: row["_sort_time"])
     for row in cleaned:
         row.pop("_sort_time", None)
@@ -138,20 +143,26 @@ def run_walk_forward(records: list[dict[str, Any]], *, min_train: int = 50,
             "test_window": test_window,
             "reason": "not enough valid chronological feature/outcome rows for an out-of-sample fold",
         }
-    if min_train < 10 or test_window < 1 or max_folds < 1:
-        raise ValueError("min_train must be >=10, test_window and max_folds must be positive")
+
+    def extend_to_timestamp_boundary(index: int) -> int:
+        # All observations at one timestamp stay on the same side of a fold.
+        while (0 < index < len(cleaned)
+               and cleaned[index - 1]["start_time"] == cleaned[index]["start_time"]):
+            index += 1
+        return index
 
     folds = []
     all_labels: list[int] = []
     all_probabilities: list[float] = []
-    train_end = min_train
+    train_end = extend_to_timestamp_boundary(min_train)
     while train_end < len(cleaned) and len(folds) < max_folds:
-        test_rows = cleaned[train_end:train_end + test_window]
+        test_end = extend_to_timestamp_boundary(min(len(cleaned), train_end + test_window))
+        test_rows = cleaned[train_end:test_end]
         if not test_rows:
             break
         train_rows = cleaned[:train_end]
         if len({row["result"] for row in train_rows}) < 2:
-            train_end += test_window
+            train_end = test_end
             continue
         model = _fit_logistic(train_rows, learning_rate=learning_rate,
                               l2=l2, iterations=iterations)
@@ -170,7 +181,7 @@ def run_walk_forward(records: list[dict[str, Any]], *, min_train: int = 50,
         })
         all_labels.extend(labels)
         all_probabilities.extend(probabilities)
-        train_end += test_window
+        train_end = test_end
 
     if not folds:
         return {
@@ -191,6 +202,7 @@ def run_walk_forward(records: list[dict[str, Any]], *, min_train: int = 50,
             "train_precedes_test": True,
             "feature_scaling_fit_on_training_only": True,
             "random_shuffling": False,
+            "identical_timestamps_kept_in_same_fold": True,
         },
         "limitations": [
             "Evaluates the stored ML feature/outcome mapping, not the full signal strategy or actual trade execution.",
