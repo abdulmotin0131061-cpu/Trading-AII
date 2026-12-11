@@ -374,6 +374,27 @@ def indicator_parent(values):
         parent = next(x for x in report["functions"] if x["qualified_name"] == "indicator_parent")
         self.assertEqual(parent["trace_level"], "NOT_INSTRUMENTED")
 
+
+    def test_numeric_sanitization_helpers_are_visible_as_aggregated(self):
+        source = """
+def _safe_float(value, default=0):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+def _clamp(value, low=0, high=1):
+    return max(low, min(high, value))
+
+def _opinion(signal, strength=0):
+    return {"signal": signal, "strength": _clamp(strength)}
+"""
+        report = audit_source(source)
+        items = {item["function"]: item for item in report["functions"]}
+        for name in ("_safe_float", "_clamp", "_opinion"):
+            self.assertEqual(items[name]["trace_level"], "AGGREGATED_IN_CALLER")
+            self.assertTrue(items[name]["aggregation_owner"])
+
     def test_aggregated_helpers_are_identified(self):
         source = """
 def _recency_weight(age_days):
