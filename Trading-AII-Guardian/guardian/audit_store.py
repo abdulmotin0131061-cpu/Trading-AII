@@ -550,7 +550,13 @@ def pending_paper_trace_events(limit: int = 2000) -> list[dict[str, Any]]:
     with _connect() as conn:
         rows = conn.execute(
             """SELECT decision.payload, outcome.payload
-               FROM guardian_trace_events AS outcome
+               FROM (
+                   SELECT DISTINCT ON (trace_id)
+                          trace_id, event_id, occurred_at, payload
+                   FROM guardian_trace_events
+                   WHERE component='outcome.verification'
+                   ORDER BY trace_id, occurred_at DESC, event_id DESC
+               ) AS outcome
                JOIN LATERAL (
                    SELECT candidate.payload
                    FROM guardian_trace_events AS candidate
@@ -559,11 +565,10 @@ def pending_paper_trace_events(limit: int = 2000) -> list[dict[str, Any]]:
                    ORDER BY candidate.occurred_at DESC, candidate.event_id DESC
                    LIMIT 1
                ) AS decision ON TRUE
-               WHERE outcome.component='outcome.verification'
-                 AND NOT EXISTS (
-                     SELECT 1 FROM guardian_paper_observations AS paper
-                     WHERE paper.trace_id=outcome.trace_id
-                 )
+               WHERE NOT EXISTS (
+                   SELECT 1 FROM guardian_paper_observations AS paper
+                   WHERE paper.trace_id=outcome.trace_id
+               )
                ORDER BY outcome.occurred_at ASC, outcome.event_id ASC
                LIMIT %s""",
             (limit,),
