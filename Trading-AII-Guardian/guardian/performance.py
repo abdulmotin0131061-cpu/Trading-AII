@@ -7,6 +7,7 @@ unavailable when the source bot does not provide those values.
 from __future__ import annotations
 
 from collections import defaultdict
+from math import sqrt
 from datetime import datetime, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -33,16 +34,34 @@ def _utc_sort_key(value: Any) -> datetime:
         return datetime.min.replace(tzinfo=timezone.utc)
 
 
+def _wilson_interval(successes: int, trials: int, z: float = 1.959963984540054) -> list[float] | None:
+    """Two-sided Wilson score interval; stable even for 0% and 100% samples."""
+    if trials <= 0:
+        return None
+    proportion = successes / trials
+    z2 = z * z
+    denominator = 1.0 + z2 / trials
+    centre = (proportion + z2 / (2.0 * trials)) / denominator
+    margin = (z * sqrt((proportion * (1.0 - proportion) / trials)
+                       + z2 / (4.0 * trials * trials))) / denominator
+    return [round(max(0.0, centre - margin) * 100, 2),
+            round(min(1.0, centre + margin) * 100, 2)]
+
+
 def _group_metrics(items: list[dict[str, Any]]) -> dict[str, Any]:
     wins = sum(1 for x in items if x["result"] == "WIN")
     losses = sum(1 for x in items if x["result"] == "LOSS")
     draws = sum(1 for x in items if x["result"] == "DRAW")
     decisive = wins + losses
+    win_rate = round(wins / decisive * 100, 2) if decisive else None
+    loss_rate = round(losses / decisive * 100, 2) if decisive else None
     return {
         "verified_outcomes": len(items), "wins": wins, "losses": losses, "draws": draws,
         "decisive_trades": decisive,
-        "win_rate_percent": round(wins / decisive * 100, 2) if decisive else None,
-        "loss_rate_percent": round(losses / decisive * 100, 2) if decisive else None,
+        "win_rate_percent": win_rate,
+        "loss_rate_percent": loss_rate,
+        "win_rate_wilson_95_ci_percent": _wilson_interval(wins, decisive),
+        "confidence_interval_method": "Wilson score interval, two-sided 95%; descriptive uncertainty, not a forecast",
         "unit_expectancy_equal_win_loss_assumption": round((wins - losses) / decisive, 4) if decisive else None,
         "unit_expectancy_note": "Assumes +1 unit per WIN and -1 unit per LOSS; not monetary expectancy and not valid for variable binary-option payouts.",
     }
@@ -183,6 +202,10 @@ def analyze_verified_outcomes(events: list[dict[str, Any]]) -> dict[str, Any]:
         }
 
     summary["asset_leaders"] = leaders_for(summary["by_asset"])
+    summary["leader_comparison_note"] = (
+        "Best/worst labels are descriptive rankings only. Compare Wilson 95% intervals and "
+        "use larger independent samples before claiming a meaningful performance difference."
+    )
     summary["market_condition_leaders"] = leaders_for(summary["by_market_condition"])
     summary["market_regime_leaders"] = leaders_for(summary["by_market_regime"])
     summary["strategy_leaders"] = leaders_for(summary["by_strategy"])
