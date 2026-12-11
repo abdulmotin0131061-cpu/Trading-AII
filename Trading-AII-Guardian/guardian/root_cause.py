@@ -13,7 +13,8 @@ def _time_key(event: dict[str, Any]) -> str:
     return str(event.get("occurred_at") or "")
 
 
-def investigate_issue(finding: dict[str, Any], events: list[dict[str, Any]],\n                      prior_context: dict[str, Any] | None = None) -> dict[str, Any]:
+def investigate_issue(finding: dict[str, Any], events: list[dict[str, Any]],
+                      prior_context: dict[str, Any] | None = None) -> dict[str, Any]:
     component = str(finding.get("component") or "")
     symptom = str(finding.get("symptom") or "")
     relevant = [e for e in events if e.get("component") == component]
