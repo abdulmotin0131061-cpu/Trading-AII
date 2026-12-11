@@ -78,15 +78,37 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("2026-12-11T00:00:00", save.call_args.kwargs["event_key"])
 
     def test_memory_command_formats_history_without_claiming_root_cause(self):
-        history = [{
-            "event_kind": "issue_observed",
-            "metadata": {"component": "indicator.rsi", "severity": "warning", "status": "observed"},
-            "created_at": datetime(2026, 12, 11, tzinfo=timezone.utc),
-        }]
+        history = [
+            {
+                "event_kind": "issue_observed",
+                "metadata": {"component": "indicator.rsi", "severity": "warning", "status": "observed"},
+                "created_at": datetime(2026, 12, 11, tzinfo=timezone.utc),
+            },
+            {
+                "event_kind": "diagnosis_recorded",
+                "metadata": {"hypothesis_summary": "API timeout", "confidence_band": "correlation_only"},
+                "created_at": datetime(2026, 12, 10, tzinfo=timezone.utc),
+            },
+            {
+                "event_kind": "proposal_decision",
+                "metadata": {"decision": "rejected", "proposal_id": "guardian-proposal-abc"},
+                "created_at": datetime(2026, 12, 9, tzinfo=timezone.utc),
+            },
+            {
+                "event_kind": "validation_result",
+                "metadata": {"validation_status": "completed_for_human_review",
+                             "market_symbol": "EUR/USD", "market_side": "BUY", "timeframe": "1min",
+                             "sample_count": 90, "fold_count": 3, "accuracy_percent": 60.0},
+                "created_at": datetime(2026, 12, 8, tzinfo=timezone.utc),
+            },
+        ]
         issue_id = "guardian-" + "b" * 24
         with patch.object(issue_commands, "recent_memory", return_value=history):
             reply = issue_commands._reply_for_command(f"/memory {issue_id}")
         self.assertIn("indicator.rsi", reply)
+        self.assertIn("API timeout", reply)
+        self.assertIn("User decision: rejected", reply)
+        self.assertIn("samples=90", reply)
         self.assertIn("একই root cause প্রমাণ করে না", reply)
 
     def test_memory_command_validates_issue_id(self):
