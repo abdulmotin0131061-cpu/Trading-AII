@@ -1,5 +1,6 @@
 import unittest
-from guardian.lifecycle_integrity import reconcile_trade_lifecycle
+from datetime import datetime, timedelta, timezone
+from guardian.lifecycle_integrity import reconcile_trade_lifecycle, reconcile_outcome_integrity
 
 
 def event(trade_id=7, message_type="entry", operation="telegram_delivery_accepted",
@@ -56,3 +57,50 @@ class LifecycleIntegrityTests(unittest.TestCase):
         unrelated = {"component": "outcome.verification", "inputs": {"trade_id": 7}}
         self.assertEqual(reconcile_trade_lifecycle([trade], [unrelated]), [])
 
+
+
+
+class OutcomeIntegrityTests(unittest.TestCase):
+    def test_stale_result_processing_is_flagged(self):
+        trade = {"id": 11, "status": "RESULT_PROCESSING",
+                 "updated_at": datetime.now(timezone.utc) - timedelta(minutes=30)}
+        findings = reconcile_outcome_integrity([trade], [], processing_timeout_minutes=10)
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["symptom"], "result_processing_stale")
+        self.assertEqual(findings[0]["evidence"]["classification"], "stale_processing_candidate")
+
+    def test_recent_result_processing_is_not_flagged(self):
+        trade = {"id": 12, "status": "RESULT_PROCESSING",
+                 "updated_at": datetime.now(timezone.utc) - timedelta(minutes=2)}
+        self.assertEqual(reconcile_outcome_integrity([trade], [], 10), [])
+
+    def test_completed_trade_without_valid_result_is_critical(self):
+        trade = {"id": 13, "status": "COMPLETED", "result": "UNAVAILABLE"}
+        findings = reconcile_outcome_integrity([trade], [])
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["severity"], "critical")
+
+    def test_committed_outcome_trace_matches_result(self):
+        trade = {"id": 14, "status": "COMPLETED", "result": "WIN",
+                 "guardian_trace_id": "trace-14"}
+        matching = {"component": "outcome.transaction",
+                    "operation": "persist_outcome_and_learning",
+                    "inputs": {"trade_id": 14, "result": "WIN"},
+                    "outputs": {"source_transaction_committed": True}}
+        self.assertEqual(reconcile_outcome_integrity([trade], [matching]), [])
+
+    def test_missing_outcome_trace_is_unverifiable_not_failure(self):
+        trade = {"id": 15, "status": "COMPLETED", "result": "LOSS",
+                 "guardian_trace_id": None}
+        findings = reconcile_outcome_integrity([trade], [])
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["severity"], "info")
+        self.assertEqual(findings[0]["evidence"]["classification"], "unverifiable")
+
+    def test_duplicate_matching_commit_traces_do_not_duplicate_finding(self):
+        trade = {"id": 16, "status": "COMPLETED", "result": "DRAW"}
+        trace = {"component": "outcome.transaction",
+                 "operation": "persist_outcome_and_learning",
+                 "inputs": {"trade_id": 16, "result": "DRAW"},
+                 "outputs": {"source_transaction_committed": True}}
+        self.assertEqual(reconcile_outcome_integrity([trade], [trace, trace]), [])
