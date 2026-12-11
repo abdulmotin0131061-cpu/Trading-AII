@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from guardian.audit_store import pending_paper_trace_events
 from guardian.paper import build_paper_observation, paper_summary, sync_paper_ledger
 
 
@@ -119,6 +120,24 @@ class PaperObservationTests(unittest.TestCase):
         connect.return_value = connection
         with self.assertRaisesRegex(RuntimeError, "temporary database failure"):
             sync_paper_ledger([self.decision, self.outcome])
+
+    @patch("guardian.audit_store._connect")
+    def test_pending_recovery_selects_latest_event_once_per_trace(self, connect):
+        connection = MagicMock()
+        connection.__enter__.return_value = connection
+        connection.execute.return_value.fetchall.return_value = []
+        connect.return_value = connection
+        self.assertEqual(pending_paper_trace_events(limit=25), [])
+        query = connection.execute.call_args.args[0]
+        self.assertIn("DISTINCT ON (trace_id)", query)
+        self.assertIn("JOIN LATERAL", query)
+        self.assertIn("ORDER BY outcome.occurred_at ASC", query)
+        self.assertEqual(connection.execute.call_args.args[1], (25,))
+
+    def test_pending_recovery_rejects_unsafe_batch_limits(self):
+        for limit in (0, -1, 20001):
+            with self.subTest(limit=limit), self.assertRaises(ValueError):
+                pending_paper_trace_events(limit=limit)
 
     @patch("guardian.paper._connect")
     def test_summary_query_only_averages_integrity_matched_results(self, connect):
