@@ -142,6 +142,19 @@ class LLMAnalysisTests(unittest.TestCase):
         self.assertLessEqual(len(result), 6000)
         self.assertNotIn("MODEL_SECRET", result)
 
+    def test_private_brain_command_reports_safe_provider_state(self):
+        from guardian import issue_commands
+        with patch.object(issue_commands, "get_brain_status", return_value={
+            "local": {"status": "circuit_open", "consecutive_failures": 3,
+                      "cooldown_remaining_seconds": 45.0},
+            "cloud": {"status": "not_checked", "consecutive_failures": 0,
+                      "cooldown_remaining_seconds": 0},
+        }):
+            reply = issue_commands._reply_for_command("/brain")
+        self.assertIn("local: circuit_open", reply)
+        self.assertIn("cloud: not_checked", reply)
+        self.assertNotIn("api.openai.com", reply)
+
 
 if __name__ == "__main__":
     unittest.main()
