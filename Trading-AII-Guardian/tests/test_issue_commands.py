@@ -160,6 +160,62 @@ class IssueCommandTests(unittest.TestCase):
             runner._advance_escalation_baseline(ISSUE, "open", True)
         save.assert_not_called()
 
+    def test_run_validation_requires_explicit_prior_approval(self):
+        proposal_id = "guardian-proposal-" + "b" * 12
+        proposal = {"proposal_id": proposal_id, "status": "draft"}
+        with patch.object(issue_commands, "get_improvement_proposal", return_value=proposal), \
+             patch.object(issue_commands, "run_source_walk_forward") as run:
+            reply = issue_commands._reply_for_command(
+                f"/run-validation {proposal_id} EUR/USD BUY 1min"
+            )
+        run.assert_not_called()
+        self.assertIn("শুধু approved_for_testing", reply)
+
+    def test_run_validation_requires_all_market_arguments(self):
+        with patch.object(issue_commands, "run_source_walk_forward") as run:
+            reply = issue_commands._reply_for_command(
+                "/run-validation guardian-proposal-" + "b" * 12 + " EUR/USD BUY"
+            )
+        run.assert_not_called()
+        self.assertIn("ব্যবহার:", reply)
+
+    def test_run_validation_moves_approved_proposal_to_testing_and_runs_read_only(self):
+        proposal_id = "guardian-proposal-" + "b" * 12
+        proposal = {"proposal_id": proposal_id, "status": "approved_for_testing"}
+        report = {
+            "status": "COMPLETED_OUT_OF_SAMPLE_EVALUATION", "symbol": "EUR/USD",
+            "side": "BUY", "timeframe": "1min", "usable_samples": 120, "fold_count": 4,
+            "pooled_out_of_sample_metrics": {"accuracy_percent": 60.0,
+                "majority_baseline_accuracy_percent": 52.0, "brier_score": 0.2, "log_loss": 0.6},
+            "persistence_status": "SAVED_TO_GUARDIAN_DATABASE",
+        }
+        with patch.object(issue_commands, "get_improvement_proposal", return_value=proposal), \
+             patch.object(issue_commands, "update_improvement_proposal_status") as status, \
+             patch.object(issue_commands, "run_source_walk_forward", return_value=report) as run:
+            reply = issue_commands._reply_for_command(
+                f"/run-validation {proposal_id} EUR/USD BUY 1min"
+            )
+        status.assert_called_once_with(proposal_id, "testing",
+            "User-approved read-only walk-forward validation started for EUR/USD BUY 1min")
+        run.assert_called_once_with("EUR/USD", "BUY", "1min")
+        self.assertIn("Proposal remains in testing", reply)
+        self.assertIn("full strategy backtest নয়", reply)
+
+    def test_run_validation_marks_failed_if_read_only_validation_errors(self):
+        proposal_id = "guardian-proposal-" + "b" * 12
+        proposal = {"proposal_id": proposal_id, "status": "approved_for_testing"}
+        with patch.object(issue_commands, "get_improvement_proposal", return_value=proposal), \
+             patch.object(issue_commands, "update_improvement_proposal_status") as status, \
+             patch.object(issue_commands, "run_source_walk_forward",
+                          side_effect=RuntimeError("private database url")):
+            reply = issue_commands._reply_for_command(
+                f"/run-validation {proposal_id} EUR/USD BUY 1min"
+            )
+        self.assertEqual(status.call_count, 2)
+        self.assertEqual(status.call_args.args[:2], (proposal_id, "failed"))
+        self.assertIn("RuntimeError", reply)
+        self.assertNotIn("private database url", reply)
+
     def test_invalid_issue_id_is_rejected(self):
         reply = issue_commands._reply_for_command("/ack guardian-not-an-id")
         self.assertIn("সঠিক নয়", reply)
