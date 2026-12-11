@@ -7,6 +7,7 @@ Required environment variables:
 - `GUARDIAN_DATABASE_URL`: dedicated Guardian PostgreSQL database (read/write).
 - `GUARDIAN_TELEGRAM_BOT_TOKEN`: a new Telegram bot token reserved for Guardian.
 - `GUARDIAN_TELEGRAM_CHAT_ID`: destination chat ID.
+- Optional `TRADING_AII_READONLY_DATABASE_URL`: source bot PostgreSQL URL using a dedicated SELECT-only database role. Guardian also sets each source transaction read-only; without this setting, lifecycle reconciliation is disabled.
 - Optional: `GUARDIAN_POLL_SECONDS` (default 60), `GUARDIAN_LOG_LEVEL`.
 
 Never set `GUARDIAN_DATABASE_URL` to the source bot database. Never copy the
