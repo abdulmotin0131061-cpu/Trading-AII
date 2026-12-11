@@ -46,6 +46,7 @@ def _reply_for_command(text: str) -> str | None:
             "Trading-AII Guardian commands:\n"
             "/issues — recent open issues\n"
             "/memory guardian-<24hex> — issue recurrence and audit history\n"
+            "/paper [days] — read-only paper ledger summary (default 30 days)\n"
             "/ack guardian-<24hex> [note] — acknowledge; suppress ordinary repeats\n"
             "/ignore guardian-<24hex> [note] — suppress unless critical risk\n"
             "/fixed guardian-<24hex> [note] — you report a fix; Guardian has NOT verified it\n"
@@ -110,12 +111,12 @@ def _reply_for_command(text: str) -> str | None:
         rate = report["win_rate_percent"]
         avg = report["average_gross_return_percent"]
         return (
-            f"Guardian read-only Paper Ledger | Last {days} days\\n"
+            f"Guardian read-only Paper Ledger | Last {days} days\n"
             f"Verified source signals: {report['total']} | WIN {report['wins']} | "
-            f"LOSS {report['losses']} | DRAW {report['draws']}\\n"
+            f"LOSS {report['losses']} | DRAW {report['draws']}\n"
             f"Decisive win rate: {rate if rate is not None else 'Unavailable'}% | "
-            f"Average gross price return: {avg if avg is not None else 'Unavailable'}%\\n"
-            f"Price/result mismatches: {report['result_price_mismatches']}\\n"
+            f"Average gross price return: {avg if avg is not None else 'Unavailable'}%\n"
+            f"Price/result mismatches: {report['result_price_mismatches']}\n"
             "কোনো broker order বা capital ব্যবহার হয়নি। Spread/fees/slippage বাদ; "
             "Twelve Data ফল broker/platform settlement থেকে আলাদা হতে পারে। এটি full strategy backtest নয়।"
         )
@@ -247,7 +248,7 @@ def _reply_for_command(text: str) -> str | None:
             "Local inference is preferred when enabled. Cloud use requires explicit "
             "configuration; model output is advisory and cannot change live trading."
         )
-        return "\\n".join(lines)
+        return "\n".join(lines)
     if command == "/health":
         report = check_health()
         checks = report.get("checks") or {}
