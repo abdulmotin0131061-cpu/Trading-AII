@@ -170,9 +170,7 @@ def run_once():
                     )
             if time_escalation:
                 diagnosis += (
-                    "
-
-সময়ভিত্তিক escalation: তুমি issue-টি ignore করার পরও এটি "
+                    "\n\nসময়ভিত্তিক escalation: তুমি issue-টি ignore করার পরও এটি "
                     "Guardian-এর বর্তমান পর্যবেক্ষণে সক্রিয় আছে। ২৪ ঘণ্টার বিরতির পর আবার জানাচ্ছি।"
                 )
             elif issue_status in {"acknowledged", "ignored", "user_reported_fixed"}:
