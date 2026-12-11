@@ -35,6 +35,8 @@ def validate_backup_destination() -> Path:
         raise RuntimeError("Set GUARDIAN_BACKUP_DIR to a persistent protected volume path")
     destination = Path(raw).expanduser()
     parent = destination.parent
+    if destination.is_symlink() or parent.is_symlink():
+        raise RuntimeError("Backup destination and its parent must not be symbolic links")
     if not parent.exists() or not parent.is_dir():
         raise RuntimeError("Backup volume parent is missing; mount persistent storage before starting")
     if not os.access(parent, os.W_OK | os.X_OK):
