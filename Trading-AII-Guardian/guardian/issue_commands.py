@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from datetime import datetime, timezone
 from typing import Any
@@ -50,6 +51,8 @@ def _reply_for_command(text: str) -> str | None:
             "/issues — recent open issues\n"
             "/memory guardian-<24hex> — issue recurrence and audit history\n"
             "/paper [days] — read-only paper ledger summary (default 30 days)\n"
+            "/paper-terms TRACE_ID STAKE PAYOUT_RATE [FEE] [SLIPPAGE_BPS] — save explicit assumptions\n"
+            "/paper-economics [days] STARTING_EQUITY — calculate estimated monetary metrics\n"
             "/ack guardian-<24hex> [note] — acknowledge; suppress ordinary repeats\n"
             "/ignore guardian-<24hex> [note] — suppress unless critical risk\n"
             "/fixed guardian-<24hex> [note] — you report a fix; Guardian has NOT verified it\n"
