@@ -128,7 +128,7 @@ def run_once():
     ):
         _last_lifecycle_poll_monotonic = now_monotonic
         try:
-            findings.extend(_lifecycle_findings(events))
+            findings.extend(_lifecycle_findings(_recent_events(hours=48)))
         except Exception:
             logger.exception("Read-only trade lifecycle reconciliation failed")
     if settings.source_github_repo and (
