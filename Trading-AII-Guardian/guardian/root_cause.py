@@ -13,7 +13,7 @@ def _time_key(event: dict[str, Any]) -> str:
     return str(event.get("occurred_at") or "")
 
 
-def investigate_issue(finding: dict[str, Any], events: list[dict[str, Any]]) -> dict[str, Any]:
+def investigate_issue(finding: dict[str, Any], events: list[dict[str, Any]],\n                      prior_context: dict[str, Any] | None = None) -> dict[str, Any]:
     component = str(finding.get("component") or "")
     symptom = str(finding.get("symptom") or "")
     relevant = [e for e in events if e.get("component") == component]
@@ -109,6 +109,6 @@ def investigate_issue(finding: dict[str, Any], events: list[dict[str, Any]]) -> 
         "event_window_count": len(events),
         "component_event_count": len(relevant),
         "hypotheses": hypotheses,
-        "causal_status": "NOT_PROVEN",
+        "historical_context": prior_context or {},\n        "historical_context_is_not_causal_evidence": True,\n        "causal_status": "NOT_PROVEN",
         "must_not_be_used_as_automatic_patch_instruction": True,
     }
