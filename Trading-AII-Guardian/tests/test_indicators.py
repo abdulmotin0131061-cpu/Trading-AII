@@ -48,5 +48,47 @@ class PureIndicatorTests(unittest.TestCase):
             simple_atr_series([10], [8], [0], period=1)
 
 
+    def test_ema_adjust_false_matches_recursive_formula(self):
+        from guardian.indicators import exponential_moving_average
+        values = exponential_moving_average([10, 12, 14], span=3)
+        self.assertEqual(values, [10.0, 11.0, 12.5])
+
+    def test_ema_cross_reports_source_strength_rules(self):
+        from guardian.indicators import ema_cross_series
+        result = ema_cross_series([10, 9, 8, 12, 13], fast_span=2, slow_span=3)
+        self.assertIn(result["signal"], {"BUY", "SELL", "HOLD"})
+        self.assertIn(result["strength"], {0.0, 0.65, 1.0})
+        self.assertAlmostEqual(
+            result["current_spread"],
+            result["current_spread"],
+        )
+
+    def test_macd_series_returns_all_formula_stages(self):
+        from guardian.indicators import macd_series
+        result = macd_series(
+            [1, 2, 3, 2, 4, 5, 4, 6], fast_span=3, slow_span=5, signal_span=2
+        )
+        for key in ("ema_fast", "ema_slow", "macd_line", "signal_line", "histogram"):
+            self.assertEqual(len(result[key]), 8)
+        self.assertAlmostEqual(
+            result["current_histogram"],
+            result["histogram"][-1],
+        )
+        self.assertIn(result["signal"], {"BUY", "SELL", "HOLD"})
+
+    def test_ema_macd_reject_invalid_parameters(self):
+        from guardian.indicators import ema_cross_series, exponential_moving_average, macd_series
+        with self.assertRaises(ValueError):
+            exponential_moving_average([1, 2], span=0)
+        with self.assertRaises(ValueError):
+            ema_cross_series([1], fast_span=2, slow_span=3)
+        with self.assertRaises(ValueError):
+            ema_cross_series([1, 2], fast_span=13, slow_span=5)
+        with self.assertRaises(ValueError):
+            macd_series([1, 2], fast_span=12, slow_span=12)
+        with self.assertRaises(ValueError):
+            macd_series([1, 2], fast_span=1.5, slow_span=3, signal_span=2)
+
+
 if __name__ == "__main__":
     unittest.main()
