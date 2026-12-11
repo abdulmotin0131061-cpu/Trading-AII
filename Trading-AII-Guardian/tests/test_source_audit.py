@@ -387,3 +387,5 @@ def _recency_weight(age_days):
 
 if __name__ == "__main__":
     unittest.main()
+
+# Keep the Telegram delivery regression checks in the branch CI run.
