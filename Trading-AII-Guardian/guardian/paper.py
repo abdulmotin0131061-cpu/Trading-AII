@@ -1,0 +1,180 @@
+"""Read-only paper outcome ledger built from committed source-bot observations.
+
+This is not an order simulator or an alternative-strategy backtest. It records
+only decisions that later have a committed, trace-correlated source outcome.
+No broker/API order is ever sent and no source database is written.
+"""
+from __future__ import annotations
+
+import math
+from datetime import datetime, timezone
+from typing import Any
+
+from .audit_store import _connect
+
+
+def _section(event: dict[str, Any], name: str) -> dict[str, Any]:
+    value = event.get(name)
+    return value if isinstance(value, dict) else {}
+
+
+def _finite_positive(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and number > 0 else None
+
+
+def build_paper_observation(
+    decision_event: dict[str, Any], outcome_event: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Build a virtual outcome only for a committed, correlated source trade."""
+    trace_id = str(decision_event.get("trace_id") or "")
+    if not trace_id or trace_id != str(outcome_event.get("trace_id") or ""):
+        return None
+    if decision_event.get("component") != "decision.final":
+        return None
+    if outcome_event.get("component") != "outcome.verification":
+        return None
+
+    decision = _section(decision_event, "decision")
+    outputs = _section(decision_event, "outputs")
+    final_decision = decision.get("final_decision") or outputs.get("decision")
+    if final_decision not in {"BUY", "SELL"}:
+        return None
+
+    inputs = _section(outcome_event, "inputs")
+    result_outputs = _section(outcome_event, "outputs")
+    quality = _section(outcome_event, "data_quality")
+    if quality.get("source_trade_commit_succeeded") is not True:
+        return None
+    result = str(result_outputs.get("result") or "").upper()
+    if result not in {"WIN", "LOSS", "DRAW"}:
+        return None
+    side = str(inputs.get("side") or "").upper()
+    if side != final_decision:
+        return None
+    entry = _finite_positive(inputs.get("entry_price"))
+    exit_price = _finite_positive(inputs.get("exit_price"))
+    if entry is None or exit_price is None:
+        return None
+
+    expected = (
+        "WIN" if exit_price > entry else "LOSS" if exit_price < entry else "DRAW"
+    ) if side == "BUY" else (
+        "WIN" if exit_price < entry else "LOSS" if exit_price > entry else "DRAW"
+    )
+    integrity = "MATCH" if expected == result else "RESULT_PRICE_MISMATCH"
+    gross_return = (
+        (exit_price - entry) / entry * 100.0
+        if side == "BUY" else (entry - exit_price) / entry * 100.0
+    )
+    occurred = outcome_event.get("occurred_at") or datetime.now(timezone.utc).isoformat()
+    symbol = outcome_event.get("symbol") or decision_event.get("symbol")
+    timeframe = inputs.get("timeframe") or outcome_event.get("timeframe")
+    final = outputs.get("final") if isinstance(outputs.get("final"), dict) else {}
+    confidence = final.get("combined_confidence")
+    try:
+        confidence = float(confidence) if confidence is not None else None
+        if confidence is not None and not math.isfinite(confidence):
+            confidence = None
+    except (TypeError, ValueError):
+        confidence = None
+    return {
+        "trace_id": trace_id,
+        "symbol": str(symbol or "")[:32],
+        "side": side,
+        "timeframe": str(timeframe or "")[:16],
+        "decision": final_decision,
+        "result": result,
+        "entry_price": entry,
+        "exit_price": exit_price,
+        "gross_return_percent": round(gross_return, 8),
+        "result_integrity": integrity,
+        "occurred_at": occurred,
+        "combined_confidence": confidence,
+        "source": "committed_source_outcome_twelve_data",
+    }
+
+
+def sync_paper_ledger(events: list[dict[str, Any]]) -> dict[str, int]:
+    """Pair decision and committed outcome traces; inserts are idempotent."""
+    decisions: dict[str, dict[str, Any]] = {}
+    outcomes: dict[str, dict[str, Any]] = {}
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        trace_id = str(event.get("trace_id") or "")
+        if not trace_id:
+            continue
+        if event.get("component") == "decision.final":
+            decisions[trace_id] = event
+        elif event.get("component") == "outcome.verification":
+            outcomes[trace_id] = event
+
+    inserted = mismatches = skipped = 0
+    for trace_id, outcome in outcomes.items():
+        decision = decisions.get(trace_id)
+        if not decision:
+            skipped += 1
+            continue
+        observation = build_paper_observation(decision, outcome)
+        if not observation:
+            skipped += 1
+            continue
+        if observation["result_integrity"] != "MATCH":
+            mismatches += 1
+        with _connect() as conn:
+            row = conn.execute(
+                """INSERT INTO guardian_paper_observations
+                   (trace_id, symbol, side, timeframe, decision, result,
+                    entry_price, exit_price, gross_return_percent,
+                    result_integrity, occurred_at, combined_confidence, source)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                   ON CONFLICT (trace_id) DO NOTHING
+                   RETURNING trace_id""",
+                (
+                    observation["trace_id"], observation["symbol"], observation["side"],
+                    observation["timeframe"], observation["decision"], observation["result"],
+                    observation["entry_price"], observation["exit_price"],
+                    observation["gross_return_percent"], observation["result_integrity"],
+                    datetime.fromisoformat(str(observation["occurred_at"]).replace("Z", "+00:00")),
+                    observation["combined_confidence"], observation["source"],
+                ),
+            ).fetchone()
+        if row:
+            inserted += 1
+    return {"inserted": inserted, "mismatches": mismatches, "skipped": skipped}
+
+
+def paper_summary(days: int = 30) -> dict[str, Any]:
+    if not 1 <= days <= 365:
+        raise ValueError("days must be between 1 and 365")
+    with _connect() as conn:
+        row = conn.execute(
+            """SELECT COUNT(*),
+                      COUNT(*) FILTER (WHERE result='WIN'),
+                      COUNT(*) FILTER (WHERE result='LOSS'),
+                      COUNT(*) FILTER (WHERE result='DRAW'),
+                      AVG(gross_return_percent),
+                      COUNT(*) FILTER (WHERE result_integrity<>'MATCH')
+               FROM guardian_paper_observations
+               WHERE occurred_at >= NOW() - (%s * INTERVAL '1 day')""",
+            (days,),
+        ).fetchone()
+    total, wins, losses, draws, avg_return, mismatches = row
+    decisive = wins + losses
+    return {
+        "days": days, "total": total, "wins": wins, "losses": losses,
+        "draws": draws,
+        "win_rate_percent": round(wins / decisive * 100, 2) if decisive else None,
+        "average_gross_return_percent": round(float(avg_return), 6) if avg_return is not None else None,
+        "result_price_mismatches": mismatches,
+        "limitations": [
+            "Read-only virtual ledger; no broker orders or capital are used.",
+            "Gross price movement excludes spread, fees, slippage, latency and platform settlement rules.",
+            "Outcome uses the source bot's Twelve Data expiry-open comparison and may differ from broker/platform results.",
+            "Only trace-correlated source trades with committed outcomes are included; this is not an independent strategy backtest.",
+        ],
+    }
