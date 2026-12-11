@@ -24,7 +24,7 @@ from .root_cause import investigate_issue
 from .improvement_advisor import build_improvement_proposal
 from .bridge import record_stage
 from .events import new_trace_id
-from .lifecycle_integrity import reconcile_trade_lifecycle
+from .lifecycle_integrity import reconcile_trade_lifecycle, reconcile_outcome_integrity
 
 TZ = ZoneInfo("Asia/Dhaka")
 logger = logging.getLogger("trading_aii_guardian.runner")
@@ -67,8 +67,9 @@ def _read_source_trade_snapshots():
             """SELECT id, msg_sent, result_sent, status, result, updated_at,
                       final_decision_meta
                FROM trades
-               WHERE updated_at >= NOW() - INTERVAL '48 hours'
-               ORDER BY updated_at DESC LIMIT 2000"""
+               WHERE status='RESULT_PROCESSING'
+                  OR updated_at >= NOW() - INTERVAL '48 hours'
+               ORDER BY updated_at DESC LIMIT 5000"""
         ).fetchall()
     snapshots = []
     for row in rows:
@@ -128,7 +129,13 @@ def run_once():
     ):
         _last_lifecycle_poll_monotonic = now_monotonic
         try:
-            findings.extend(_lifecycle_findings(_recent_events(hours=48)))
+            lifecycle_events = _recent_events(hours=48)
+            source_snapshots = _read_source_trade_snapshots()
+            findings.extend(reconcile_trade_lifecycle(source_snapshots, lifecycle_events))
+            findings.extend(reconcile_outcome_integrity(
+                source_snapshots, lifecycle_events,
+                max(1, int(os.getenv("RESULT_PROCESSING_TIMEOUT_MINUTES", "10"))),
+            ))
         except Exception:
             logger.exception("Read-only trade lifecycle reconciliation failed")
     if settings.source_github_repo and (
