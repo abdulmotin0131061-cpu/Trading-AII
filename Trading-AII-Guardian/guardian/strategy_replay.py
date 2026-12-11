@@ -509,3 +509,42 @@ def build_setup_features_from_snapshot(
         "when high/low are omitted, the explicit source ATR snapshot is used."
     )
     return normalized
+
+
+def train_ml_point_in_time(
+    rows: Sequence[Mapping[str, Any]], *, symbol: str, side: str,
+    timeframe: str, decision_time: datetime,
+    feature_names: Sequence[str] = FEATURE_NAMES,
+    minimum_samples: int = 50, l2: float = 0.01,
+    learning_rate: float = 0.1, iterations: int = 300,
+) -> dict[str, Any]:
+    """Apply source model's per-market and strict-before-now training boundary."""
+    cutoff = _parse_time(decision_time)
+    if cutoff is None:
+        raise ValueError("decision_time must be timezone-aware")
+    selected, excluded = [], []
+    for row in rows:
+        row_time = _parse_time(row.get("start_time"))
+        if row.get("symbol") != symbol or row.get("side") != side or row.get("timeframe") != timeframe:
+            excluded.append({"id": row.get("id"), "reason": "market_key_mismatch"})
+        elif row_time is None:
+            excluded.append({"id": row.get("id"), "reason": "missing_or_naive_start_time"})
+        elif row_time >= cutoff:
+            excluded.append({"id": row.get("id"), "reason": "not_strictly_before_training_time"})
+        elif row.get("status", "COMPLETED") != "COMPLETED":
+            excluded.append({"id": row.get("id"), "reason": "outcome_not_completed"})
+        elif row.get("result") not in {"WIN", "LOSS"}:
+            excluded.append({"id": row.get("id"), "reason": "non_decisive_or_invalid_outcome"})
+        else:
+            selected.append(row)
+    result = fit_logistic_regression(
+        selected, feature_names=feature_names, minimum_samples=minimum_samples,
+        l2=l2, learning_rate=learning_rate, iterations=iterations,
+    )
+    result["point_in_time_audit"] = {
+        "input_rows": len(rows), "eligible_rows": len(selected),
+        "excluded_rows": excluded, "symbol": symbol, "side": side,
+        "timeframe": timeframe, "training_cutoff": cutoff.isoformat(),
+        "strict_before_cutoff_enforced": True,
+    }
+    return result
