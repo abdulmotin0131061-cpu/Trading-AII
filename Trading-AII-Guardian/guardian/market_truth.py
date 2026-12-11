@@ -23,6 +23,6 @@ def classify_market_direction(
     if entry <= 0 or exit_value <= 0 or threshold < 0:
         raise ValueError("prices must be positive and threshold non-negative")
     movement_bps = (exit_value - entry) / entry * 10000.0
-    if abs(movement_bps) <= threshold:
+    if abs(movement_bps) <= threshold + 1e-9:
         return "FLAT"
     return "UP" if movement_bps > 0 else "DOWN"
