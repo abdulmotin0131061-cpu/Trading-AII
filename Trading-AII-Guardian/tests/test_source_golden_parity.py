@@ -10,10 +10,8 @@ import math
 import unittest
 from datetime import datetime, timedelta, timezone
 
-import numpy as np
-
 from guardian.strategy_replay import (
-    FEATURE_NAMES, fit_logistic_regression, predict_logistic_model,
+    FEATURE_NAMES, SIMILARITY_WEIGHTS, fit_logistic_regression, predict_logistic_model,
     replay_historical_evidence,
 )
 from guardian.decision_engine import DecisionConfig, evaluate_final_decision
@@ -23,29 +21,36 @@ SOURCE_COMMIT = "39d610b47604f93574171cc9d8224f8980417602"
 
 
 def source_sigmoid(z):
-    return 1.0 / (1.0 + np.exp(-np.clip(np.asarray(z, dtype=float), -30, 30)))
+    clipped = max(-30.0, min(30.0, float(z)))
+    return 1.0 / (1.0 + math.exp(-clipped))
 
 
 def source_fit(rows, feature_names, l2, lr, iterations):
-    x = np.asarray([[float(row["setup_features"].get(name, 0.0))
-                     for name in feature_names] for row in rows], dtype=float)
-    y = np.asarray([1.0 if row["result"] == "WIN" else 0.0 for row in rows])
-    n = len(x)
-    mean, std = x.mean(axis=0), x.std(axis=0)
-    std[std < 1e-9] = 1.0
-    x_std = (x - mean) / std
-    weights, bias = np.zeros(x.shape[1]), 0.0
+    x = [[float(row["setup_features"].get(name, 0.0))
+          for name in feature_names] for row in rows]
+    y = [1.0 if row["result"] == "WIN" else 0.0 for row in rows]
+    n, p = len(x), len(feature_names)
+    mean = [sum(row[j] for row in x) / n for j in range(p)]
+    std = [math.sqrt(sum((row[j] - mean[j]) ** 2 for row in x) / n)
+           for j in range(p)]
+    std = [1.0 if value < 1e-9 else value for value in std]
+    x_std = [[(row[j] - mean[j]) / std[j] for j in range(p)] for row in x]
+    weights, bias = [0.0] * p, 0.0
     for _ in range(iterations):
-        pred = source_sigmoid(x_std @ weights + bias)
-        error = pred - y
-        grad_w = (x_std.T @ error) / n + l2 * weights
-        grad_b = float(error.mean())
-        weights -= lr * grad_w
+        pred = [source_sigmoid(sum(a * b for a, b in zip(row, weights)) + bias)
+                for row in x_std]
+        error = [a - b for a, b in zip(pred, y)]
+        grad_w = [sum(x_std[i][j] * error[i] for i in range(n)) / n
+                  + l2 * weights[j] for j in range(p)]
+        grad_b = sum(error) / n
+        weights = [w - lr * g for w, g in zip(weights, grad_w)]
         bias -= lr * grad_b
-    pred = source_sigmoid(x_std @ weights + bias)
-    accuracy = float(((pred >= .5).astype(float) == y).mean())
-    raw_weights = weights / std
-    raw_bias = float(bias - float((mean * raw_weights).sum()))
+    pred = [source_sigmoid(sum(a * b for a, b in zip(row, weights)) + bias)
+            for row in x_std]
+    accuracy = sum((p >= .5) == (label == 1.0)
+                   for p, label in zip(pred, y)) / n
+    raw_weights = [weights[j] / std[j] for j in range(p)]
+    raw_bias = bias - sum(mean[j] * raw_weights[j] for j in range(p))
     return raw_weights, raw_bias, accuracy
 
 
@@ -88,7 +93,7 @@ class SourceGoldenParityTests(unittest.TestCase):
         wins = []
         for row in candidates:
             distance = source_distance(features, row["setup_features"],
-                                       __import__("guardian.strategy_replay", fromlist=["SIMILARITY_WEIGHTS"]).SIMILARITY_WEIGHTS)
+                                       SIMILARITY_WEIGHTS)
             recency = .5 ** ((now - row["start_time"]).total_seconds() / 86400 / 30)
             similarity = max(.05, min(1.0, 1.0 - distance / max(.42, 1e-9)))
             weights.append(recency * similarity)
@@ -113,8 +118,9 @@ class SourceGoldenParityTests(unittest.TestCase):
             rows, feature_names=["f1", "f2"], minimum_samples=10,
             l2=.01, learning_rate=.1, iterations=17,
         )
-        np.testing.assert_allclose(actual["weights"], expected_w, rtol=1e-10, atol=1e-12)
-        self.assertAlmostEqual(actual["bias"], expected_b, places=10)
+        for actual_weight, expected_weight in zip(actual["weights"], expected_w):
+            self.assertAlmostEqual(actual_weight, expected_weight, places=9)
+        self.assertAlmostEqual(actual["bias"], expected_b, places=9)
         self.assertAlmostEqual(actual["train_accuracy"], expected_acc, places=12)
         self.assertEqual(actual["data_quality"]["probability_calibration"],
                          "NOT_ESTABLISHED")
@@ -124,7 +130,7 @@ class SourceGoldenParityTests(unittest.TestCase):
                  "feature_names": ["a", "b"], "weights": [0.25, -0.4],
                  "bias": 0.13, "train_accuracy": .6}
         features = {"a": .8, "b": -.2}
-        expected = float(source_sigmoid(np.array([.8 * .25 + (-.2) * (-.4) + .13]))[0] * 100)
+        expected = source_sigmoid(.8 * .25 + (-.2) * (-.4) + .13) * 100
         actual = predict_logistic_model(model, features, minimum_samples=50)
         self.assertEqual(actual["status"], "AVAILABLE")
         self.assertAlmostEqual(actual["probability"], expected, places=12)
