@@ -878,6 +878,11 @@ def init_db():
 
             ALTER TABLE trades ADD COLUMN IF NOT EXISTS msg_sent BOOLEAN NOT NULL DEFAULT FALSE;
 
+            ALTER TABLE trades ADD COLUMN IF NOT EXISTS entry_delivery_claimed_at TIMESTAMPTZ;
+            ALTER TABLE trades ADD COLUMN IF NOT EXISTS result_delivery_claimed_at TIMESTAMPTZ;
+            ALTER TABLE trades ADD COLUMN IF NOT EXISTS entry_delivery_attempts INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE trades ADD COLUMN IF NOT EXISTS result_delivery_attempts INTEGER NOT NULL DEFAULT 0;
+
             ALTER TABLE trades ADD COLUMN IF NOT EXISTS signal_price DOUBLE PRECISION;
 
             ALTER TABLE trades ADD COLUMN IF NOT EXISTS entry_message TEXT;
@@ -5328,80 +5333,86 @@ def store_trade_message(trade_id, message_type, message):
 
 
 
-def retry_unsent_messages():
-
+def claim_message_delivery(trade_id, message_type, lease_minutes=10):
+    """Atomically claim one pending Telegram delivery across all bot workers."""
+    if message_type not in {"entry", "result"}:
+        return False
+    flag = "msg_sent" if message_type == "entry" else "result_sent"
+    message_col = "entry_message" if message_type == "entry" else "result_message"
+    claimed_col = "entry_delivery_claimed_at" if message_type == "entry" else "result_delivery_claimed_at"
+    attempts_col = "entry_delivery_attempts" if message_type == "entry" else "result_delivery_attempts"
     try:
-
         with db_conn() as conn:
-
-            cur = conn.cursor(cursor_factory=RealDictCursor)
-
-            cur.execute(
-
-                """
-
-                SELECT id, msg_sent, result_sent, entry_message, result_message, final_decision_meta
-
-                FROM trades
-
-                WHERE (msg_sent=FALSE AND entry_message IS NOT NULL)
-
-                   OR (result_sent=FALSE AND result_message IS NOT NULL)
-
-                ORDER BY id
-
-                LIMIT 20
-
-                """
-
-            )
-
-            rows = cur.fetchall()
-
+            cur = conn.cursor()
+            sql = ("UPDATE trades SET " + claimed_col + "=NOW(), " + attempts_col + "=" + attempts_col + "+1, updated_at=NOW() "
+                   "WHERE id=%s AND " + flag + "=FALSE AND " + message_col + " IS NOT NULL "
+                   "AND (" + claimed_col + " IS NULL OR " + claimed_col + " < NOW() - make_interval(mins => %s)) RETURNING id")
+            cur.execute(sql, (trade_id, lease_minutes))
+            claimed = cur.fetchone() is not None
+            conn.commit()
             cur.close()
-
+            return claimed
     except Exception as exc:
+        print(f"Message Claim Error: {type(exc).__name__}")
+        return False
 
-        print(f"Message Retry Query Error: {exc}")
 
+def release_message_delivery(trade_id, message_type):
+    """Release a lease only after a definite provider rejection/failure."""
+    if message_type not in {"entry", "result"}:
+        return False
+    claimed_col = "entry_delivery_claimed_at" if message_type == "entry" else "result_delivery_claimed_at"
+    try:
+        with db_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("UPDATE trades SET " + claimed_col + "=NULL WHERE id=%s", (trade_id,))
+            conn.commit()
+            cur.close()
+            return True
+    except Exception as exc:
+        print(f"Message Lease Release Error: {type(exc).__name__}")
+        return False
+
+
+def deliver_trade_message(trade_id, message_type, message, trace_id=None, trace_message_type=None):
+    """Claim -> provider send -> persist acceptance; retain lease on uncertain outcome."""
+    if not claim_message_delivery(trade_id, message_type):
+        return False
+    accepted = send_telegram_msg(message, trace_id=trace_id, trade_id=trade_id,
+                                 message_type=trace_message_type or message_type)
+    if not accepted:
+        release_message_delivery(trade_id, message_type)
+        return False
+    # Keep the lease after provider acceptance if the DB flag write fails.
+    # Telegram has no idempotency key: exactly-once delivery cannot be guaranteed.
+    return mark_message_sent(trade_id, message_type)
+
+
+def retry_unsent_messages():
+    try:
+        with db_conn() as conn:
+            cur = conn.cursor(cursor_factory=RealDictCursor)
+            cur.execute("SELECT id, msg_sent, result_sent, entry_message, result_message, final_decision_meta "
+                        "FROM trades WHERE (msg_sent=FALSE AND entry_message IS NOT NULL) "
+                        "OR (result_sent=FALSE AND result_message IS NOT NULL) ORDER BY id LIMIT 20")
+            rows = cur.fetchall()
+            cur.close()
+    except Exception as exc:
+        print(f"Message Retry Query Error: {type(exc).__name__}")
         return
 
-
-
     for row in rows:
-
         decision_meta = row.get("final_decision_meta") or {}
-
         if isinstance(decision_meta, str):
-
             try:
-
                 decision_meta = json.loads(decision_meta)
-
             except (TypeError, ValueError):
-
                 decision_meta = {}
-
         trace_id = decision_meta.get("guardian_trace_id") if isinstance(decision_meta, dict) else None
-
         if not row.get("msg_sent") and row.get("entry_message"):
-
-            if send_telegram_msg(row["entry_message"], trace_id=trace_id,
-
-                                 trade_id=row["id"], message_type="entry_retry"):
-
-                mark_message_sent(row["id"], "entry")
-
+            deliver_trade_message(row["id"], "entry", row["entry_message"], trace_id=trace_id, trace_message_type="entry_retry")
         if not row.get("result_sent") and row.get("result_message"):
-
-            if send_telegram_msg(row["result_message"], trace_id=trace_id,
-
-                                 trade_id=row["id"], message_type="result_retry"):
-
-                mark_message_sent(row["id"], "result")
-
-
-
+            deliver_trade_message(row["id"], "result", row["result_message"], trace_id=trace_id, trace_message_type="result_retry")
 
 
 def mark_message_sent(trade_id, message_type):
@@ -5420,7 +5431,8 @@ def mark_message_sent(trade_id, message_type):
 
             cur = conn.cursor()
 
-            cur.execute(f"UPDATE trades SET {column}=TRUE, updated_at=NOW() WHERE id=%s", (trade_id,))
+            claimed_column = "entry_delivery_claimed_at" if message_type == "entry" else "result_delivery_claimed_at"
+            cur.execute("UPDATE trades SET " + column + "=TRUE, " + claimed_column + "=NULL, updated_at=NOW() WHERE id=%s", (trade_id,))
 
             conn.commit()
 
@@ -5600,11 +5612,7 @@ def check_result():
 
         store_trade_message(trade_id, "result", msg)
 
-        if send_telegram_msg(msg, trace_id=_trace_id,
-
-                             trade_id=trade_id, message_type="result"):
-
-            mark_message_sent(trade_id, "result")
+        deliver_trade_message(trade_id, "result", msg, trace_id=_trace_id)
 
 
 
@@ -6210,11 +6218,7 @@ def run_scanner():
             decision={"final_decision": final.get("decision"), "signal_created": True},
         )
 
-    if send_telegram_msg(entry_message, trace_id=_trace_id,
-
-                         trade_id=saved_id, message_type="entry"):
-
-        mark_message_sent(saved_id, "entry")
+    deliver_trade_message(saved_id, "entry", entry_message, trace_id=_trace_id)
 
 
 
