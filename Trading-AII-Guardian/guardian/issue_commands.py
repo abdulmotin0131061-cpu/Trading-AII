@@ -17,6 +17,7 @@ from .health import check_health
 from .backtest import run_source_walk_forward
 from .llm_analysis import get_brain_status
 from .memory import recent_memory, record_memory_event
+from .paper import paper_summary
 
 ISSUE_ID = re.compile(r"^guardian-[0-9a-f]{24}$")
 PROPOSAL_ID = re.compile(r"^guardian-proposal-[0-9a-f]{12}$")
@@ -96,6 +97,28 @@ def _reply_for_command(text: str) -> str | None:
                 )
         lines.append("পুরোনো একই fingerprint-এর ঘটনা একই root cause প্রমাণ করে না; প্রতিবার নতুন evidence যাচাই করতে হবে।")
         return "\n".join(lines)
+    if command == "/paper":
+        if len(parts) > 2:
+            return "ব্যবহার: /paper [days] — 1 থেকে 365 দিনের মধ্যে দিন দিন।"
+        try:
+            days = int(parts[1]) if len(parts) == 2 else 30
+            report = paper_summary(days)
+        except (ValueError, TypeError):
+            return "দিনের সংখ্যা 1 থেকে 365-এর মধ্যে হতে হবে।"
+        except Exception as exc:
+            return f"Paper ledger পড়া যায়নি ({type(exc).__name__})। Guardian database health পরীক্ষা করুন।"
+        rate = report["win_rate_percent"]
+        avg = report["average_gross_return_percent"]
+        return (
+            f"Guardian read-only Paper Ledger | Last {days} days\\n"
+            f"Verified source signals: {report['total']} | WIN {report['wins']} | "
+            f"LOSS {report['losses']} | DRAW {report['draws']}\\n"
+            f"Decisive win rate: {rate if rate is not None else 'Unavailable'}% | "
+            f"Average gross price return: {avg if avg is not None else 'Unavailable'}%\\n"
+            f"Price/result mismatches: {report['result_price_mismatches']}\\n"
+            "কোনো broker order বা capital ব্যবহার হয়নি। Spread/fees/slippage বাদ; "
+            "Twelve Data ফল broker/platform settlement থেকে আলাদা হতে পারে। এটি full strategy backtest নয়।"
+        )
     if command == "/trace":
         if len(parts) < 2 or not TRACE_ID.fullmatch(parts[1]):
             return "ব্যবহার: /trace <UUID> [page] — signal message-এর Guardian Trace ID দিন।"
