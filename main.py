@@ -2082,15 +2082,20 @@ def indicator_bollinger(df):
     upper, lower = m + 2 * s, m - 2 * s
     width = max(upper - lower, 1e-12)
     position = (price - lower) / width
-    _guardian_formula_trace("indicator.bollinger", "bollinger_band_formula",
-        inputs={"close": close}, parameters={"period": 20, "standard_deviation_multiplier": 2, "ddof": 0},
-        intermediates={"middle_band": mid, "rolling_std": std, "middle_latest": m,
-                       "std_latest": s, "band_width": width},
-        outputs={"upper": upper, "lower": lower, "position": position, "latest_price": price})
-
-
-
     prev_price = float(close.iloc[-2])
+    _guardian_formula_trace("indicator.bollinger", "bollinger_band_formula",
+        inputs={"close": close},
+        parameters={"period": 20, "standard_deviation_multiplier": 2, "ddof": 0},
+        intermediates={"middle_band": mid, "rolling_std": std, "middle_latest": m,
+                       "std_latest": s, "band_width": width,
+                       "upper_band_formula": "middle + 2 * std",
+                       "lower_band_formula": "middle - 2 * std",
+                       "position_formula": "(price - lower) / max(upper - lower, 1e-12)",
+                       "previous_close": prev_price,
+                       "price_change": price - prev_price},
+        outputs={"upper": upper, "lower": lower, "position": position, "latest_price": price},
+        data_quality={"middle_missing_count": int(mid.isna().sum()),
+                      "std_missing_count": int(std.isna().sum())})
 
 
 
