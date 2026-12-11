@@ -44,10 +44,16 @@ def _pg_environment() -> dict[str, str]:
         "PGHOST": parsed.hostname or "localhost",
         "PGPORT": str(parsed.port or 5432),
         "PGDATABASE": unquote(parsed.path.lstrip("/")),
-        "PGUSER": unquote(parsed.username or ""),
-        "PGPASSWORD": unquote(parsed.password or ""),
         "PGCONNECT_TIMEOUT": "10",
     })
+    if parsed.username is not None:
+        env["PGUSER"] = unquote(parsed.username)
+    else:
+        env.pop("PGUSER", None)
+    if parsed.password is not None:
+        env["PGPASSWORD"] = unquote(parsed.password)
+    else:
+        env.pop("PGPASSWORD", None)
     query = parse_qs(parsed.query)
     if query.get("sslmode"):
         env["PGSSLMODE"] = query["sslmode"][-1]
