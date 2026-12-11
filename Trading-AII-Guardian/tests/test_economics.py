@@ -1,6 +1,10 @@
 import unittest
 
-from guardian.economics import (\n    calculate_trade_net_pnl,\n    summarize_paper_observations,\n    summarize_trade_economics,\n)
+from guardian.economics import (
+    calculate_trade_net_pnl,
+    summarize_paper_observations,
+    summarize_trade_economics,
+)
 
 
 class TradeEconomicsTests(unittest.TestCase):
