@@ -11,6 +11,47 @@ ISSUE = "guardian-" + "a" * 24
 
 
 class IssueCommandTests(unittest.TestCase):
+    def test_run_validation_uses_approved_pinned_sandbox(self):
+        proposal = {
+            "proposal_id": "guardian-proposal-123456abcdef",
+            "issue_id": ISSUE,
+            "status": "approved_for_testing",
+        }
+        report = {
+            "status": "COMPLETED_OUT_OF_SAMPLE_EVALUATION",
+            "symbol": "EUR/USD", "side": "BUY", "timeframe": "1min",
+            "usable_samples": 100, "fold_count": 3,
+            "pooled_out_of_sample_metrics": {"accuracy_percent": 61.0},
+            "reproducible": True, "sandbox_status": "REPRODUCIBLE_FOR_HUMAN_REVIEW",
+            "source_version": {"commit_sha": "c" * 40},
+            "dataset_sha256": "d" * 64, "proposal_sha256": "p" * 64,
+            "replay_sha256": "r" * 64,
+            "persistence_status": "SAVED_TO_GUARDIAN_DATABASE",
+        }
+        with patch.object(issue_commands, "get_improvement_proposal", return_value=proposal), \
+             patch.object(issue_commands, "update_improvement_proposal_status") as update, \
+             patch.object(issue_commands, "run_proposal_sandbox", return_value=report) as run, \
+             patch.object(issue_commands, "_record_memory_safely") as memory:
+            reply = issue_commands._reply_for_command(
+                "/run-validation guardian-proposal-123456abcdef EUR/USD BUY 1min"
+            )
+        run.assert_called_once_with(proposal, "EUR/USD", "BUY", "1min")
+        update.assert_called_once()
+        self.assertIn("REPRODUCIBLE_FOR_HUMAN_REVIEW", reply)
+        self.assertIn("Source commit:", reply)
+        memory.assert_called_once()
+
+    def test_run_validation_refuses_unapproved_proposal(self):
+        proposal = {"proposal_id": "guardian-proposal-123456abcdef", "status": "draft"}
+        with patch.object(issue_commands, "get_improvement_proposal", return_value=proposal), \
+             patch.object(issue_commands, "run_proposal_sandbox") as run:
+            reply = issue_commands._reply_for_command(
+                "/run-validation guardian-proposal-123456abcdef EUR/USD BUY 1min"
+            )
+        run.assert_not_called()
+        self.assertIn("শুধু approved_for_testing", reply)
+
+
     def test_paper_command_reports_read_only_ledger_metrics(self):
         report = {
             "total": 12, "wins": 7, "losses": 4, "draws": 1,
