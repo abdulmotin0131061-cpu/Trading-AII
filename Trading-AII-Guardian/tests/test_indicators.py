@@ -194,5 +194,26 @@ class PureIndicatorTests(unittest.TestCase):
         self.assertAlmostEqual(bands["std"], expected_std, places=12)
 
 
+    def test_indicator_snapshot_combines_all_offline_calculations(self):
+        from guardian.indicators import calculate_indicator_snapshot
+        close = [1.100 + i * 0.001 + (0.0002 if i % 2 else 0) for i in range(40)]
+        high = [value + 0.0005 for value in close]
+        low = [value - 0.0005 for value in close]
+        volume = [100 + i for i in range(40)]
+        result = calculate_indicator_snapshot(high, low, close, volume)
+        self.assertEqual(result["metadata"]["row_count"], 40)
+        self.assertEqual(result["metadata"]["live_trading_enabled"], False)
+        self.assertEqual(len(result["rsi"]), 40)
+        self.assertEqual(len(result["atr"]), 40)
+        self.assertEqual(len(result["macd"]["histogram"]), 40)
+        self.assertEqual(result["bollinger"]["status"], "AVAILABLE")
+        self.assertEqual(result["vwap"]["status"], "AVAILABLE")
+
+    def test_indicator_snapshot_rejects_misaligned_ohlcv(self):
+        from guardian.indicators import calculate_indicator_snapshot
+        with self.assertRaises(ValueError):
+            calculate_indicator_snapshot([2, 3], [1, 2], [1.5, 2.5], [100])
+
+
 if __name__ == "__main__":
     unittest.main()
