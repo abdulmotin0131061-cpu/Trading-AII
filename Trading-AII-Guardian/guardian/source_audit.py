@@ -2,6 +2,7 @@
 
 The inventory is conservative: boundary tracing is not confused with
 intermediate formula tracing, and aggregate helpers are identified explicitly.
+Qualified names preserve same-named nested functions and class methods.
 """
 from __future__ import annotations
 
@@ -35,17 +36,58 @@ AGGREGATED_HELPERS = {
 }
 
 
+def _owned_nodes(root: ast.AST) -> list[ast.AST]:
+    """Walk one scope without attributing nested function bodies to its parent."""
+    result = []
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        result.append(node)
+        for child in ast.iter_child_nodes(node):
+            if child is not root and isinstance(
+                child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+            ):
+                continue
+            stack.append(child)
+    return result
+
+
 def _function_nodes(tree: ast.AST) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+    """Return every function keyed by qualified lexical name, never simple name."""
     found: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            found[node.name] = node
+
+    class Collector(ast.NodeVisitor):
+        def __init__(self) -> None:
+            self.scope: list[str] = []
+
+        def visit_ClassDef(self, node: ast.ClassDef) -> None:
+            self.scope.append(node.name)
+            self.generic_visit(node)
+            self.scope.pop()
+
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            self._visit_function(node)
+
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+            self._visit_function(node)
+
+        def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+            qualified = ".".join(self.scope + [node.name])
+            # A lexical path is unique in valid Python source. Keep a defensive
+            # line suffix for unusual generated ASTs with duplicate definitions.
+            key = qualified if qualified not in found else f"{qualified}@{node.lineno}"
+            found[key] = node
+            self.scope.append(node.name)
+            self.generic_visit(node)
+            self.scope.pop()
+
+    Collector().visit(tree)
     return found
 
 
 def _calls(node: ast.AST) -> set[str]:
     names = set()
-    for child in ast.walk(node):
+    for child in _owned_nodes(node):
         if isinstance(child, ast.Call):
             func = child.func
             if isinstance(func, ast.Name):
@@ -73,7 +115,8 @@ def audit_source(source: str) -> dict[str, Any]:
     tree = ast.parse(source)
     functions = _function_nodes(tree)
     inventory = []
-    for name, node in sorted(functions.items(), key=lambda item: item[1].lineno):
+    for qualified, node in sorted(functions.items(), key=lambda item: item[1].lineno):
+        name = node.name
         if not name.startswith(CALCULATION_PREFIXES):
             continue
         calls = _calls(node)
@@ -90,6 +133,7 @@ def audit_source(source: str) -> dict[str, Any]:
             level = "NOT_INSTRUMENTED"
         inventory.append({
             "function": name,
+            "qualified_name": qualified,
             "line": node.lineno,
             "trace_level": level,
             "direct_trace_call": bool(calls & TRACE_CALL_NAMES),
@@ -106,7 +150,7 @@ def audit_source(source: str) -> dict[str, Any]:
         "full_intermediate_capture": 0,
     }
     return {
-        "schema_version": 2,
+        "schema_version": 3,
         "audit_status": "INCOMPLETE" if inventory else "NO_CALCULATION_FUNCTIONS_FOUND",
         "counts": counts,
         "functions": inventory,
@@ -114,6 +158,8 @@ def audit_source(source: str) -> dict[str, Any]:
             "FORMULA_STEPS_PARTIAL means selected intermediate calculations and gates are recorded, not every assignment.",
             "AGGREGATED_IN_CALLER means per-item calculations are captured in bounded batches by the named caller.",
             "BOUNDARY_ONLY records inputs and return values, not internal formula steps.",
+            "Qualified lexical names keep same-named methods and nested functions as separate audit entries.",
+            "Nested function bodies are not incorrectly counted as trace calls made by their parent function.",
             "No function is classified as fully captured by this static audit.",
             "This is a source inventory, not proof that runtime trace events were delivered.",
         ],
@@ -125,7 +171,7 @@ def validate_trace_coverage(report: dict[str, Any], *, fail_on_uninstrumented: b
     violations = []
     counts = report.get("counts", {})
     if fail_on_uninstrumented and counts.get("not_instrumented", 0) > 0:
-        names = [item["function"] for item in report.get("functions", [])
+        names = [item.get("qualified_name", item["function"]) for item in report.get("functions", [])
                  if item.get("trace_level") == "NOT_INSTRUMENTED"]
         violations.append(
             "New/uninstrumented calculation functions require explicit trace coverage: "
@@ -157,7 +203,7 @@ def main() -> None:
     print("Status:", report["audit_status"])
     for item in report["functions"]:
         owner = f' [aggregated by {item["aggregation_owner"]}]' if item["aggregation_owner"] else ""
-        print(f'{item["trace_level"]:24} {item["function"]} (line {item["line"]}){owner}')
+        print(f'{item["trace_level"]:24} {item["qualified_name"]} (line {item["line"]}){owner}')
     print("No function is marked as fully audited by this inventory.")
     if violations:
         for violation in violations:
