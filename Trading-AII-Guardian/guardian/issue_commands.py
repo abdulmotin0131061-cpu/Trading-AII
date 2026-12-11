@@ -15,6 +15,7 @@ from .audit_store import (
 from .notifications import configured_chat_id, poll_telegram_updates, send_telegram
 from .health import check_health
 from .sandbox import run_proposal_sandbox
+from .backtest import run_source_walk_forward
 from .llm_analysis import get_brain_status
 from .memory import recent_memory, record_memory_event
 from .paper import paper_summary
