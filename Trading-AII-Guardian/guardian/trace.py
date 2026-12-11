@@ -79,8 +79,8 @@ _QUERY_SECRET = re.compile(
     r"(?i)([?&](?:apikey|api_key|token|password|secret)=)[^&\s]+"
 )
 _TELEGRAM_TOKEN = re.compile(r"(?i)(bot)\d{6,}:[A-Za-z0-9_-]{20,}")
-_URL_CREDENTIALS = re.compile(r"(?i)([a-z][a-z0-9+.-]*://[^:/@\\s]+:)[^@/\\s]+(@)")
-_BEARER_TOKEN = re.compile(r"(?i)(bearer\\s+)[A-Za-z0-9._~+/-]+=*")
+_URL_CREDENTIALS = re.compile(r"(?i)([a-z][a-z0-9+.-]*://[^:/@\s]+:)[^@/\s]+(@)")
+_BEARER_TOKEN = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/-]+=*")
 
 
 def _safe_value(value: Any, key: str = "") -> Any:
