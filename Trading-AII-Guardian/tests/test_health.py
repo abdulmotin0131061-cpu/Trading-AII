@@ -18,6 +18,35 @@ class FakeConnection:
 
 
 class HealthTests(unittest.TestCase):
+
+    def test_backup_storage_disabled_is_not_configured(self):
+        with patch.dict("os.environ", {"GUARDIAN_BACKUP_SCHEDULER_ENABLED": "false"}, clear=True):
+            result = health._backup_storage_health()
+        self.assertEqual(result["status"], "not_configured")
+
+    def test_enabled_backup_storage_missing_path_is_error(self):
+        with patch.dict("os.environ", {
+            "GUARDIAN_BACKUP_SCHEDULER_ENABLED": "true",
+            "GUARDIAN_BACKUP_DIR": "/path/that/does/not/exist/guardian",
+        }, clear=True):
+            result = health._backup_storage_health()
+        self.assertEqual(result["status"], "error")
+
+    def test_enabled_backup_storage_reports_non_durable_mount_caveat(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.dict("os.environ", {
+                 "GUARDIAN_BACKUP_SCHEDULER_ENABLED": "true",
+                 "GUARDIAN_BACKUP_DIR": folder,
+             }, clear=True), \
+             patch.object(health.shutil, "disk_usage", return_value=SimpleNamespace(
+                 free=50, total=100
+             )):
+            result = health._backup_storage_health()
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["free_percent"], 50.0)
+        self.assertEqual(result["durability"], "not_verifiable")
+
     def test_market_data_staleness_is_detected(self):
         now = datetime.now(timezone.utc)
         conn = FakeConnection((now - timedelta(minutes=20), 0, 4))
