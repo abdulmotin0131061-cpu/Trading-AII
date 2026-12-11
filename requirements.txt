@@ -4,3 +4,4 @@ pandas
 psycopg2-binary
 python-telegram-bot
 Flask
+python-dotenv>=1.0,<2
