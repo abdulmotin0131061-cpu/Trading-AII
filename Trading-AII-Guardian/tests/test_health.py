@@ -74,7 +74,7 @@ class HealthTests(unittest.TestCase):
         })
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["severity"], "warning")
-        self.assertEqual(result[0]["evidence"]["latest_event_at"], "2026-12-01T00:00:00+00:00")
+        self.assertEqual(result[0]["evidence"]["health_checked_at"], "2026-12-01T00:00:00+00:00")
 
 
     def test_health_finding_does_not_fabricate_market_event_timestamp(self):
