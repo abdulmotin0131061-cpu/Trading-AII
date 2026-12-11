@@ -40,6 +40,19 @@ class BackupSchedulerTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "volume parent is missing"):
             backup_scheduler.scheduler_settings()
 
+    def test_scheduler_rejects_symlink_destination(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as target:
+            link = Path(folder) / "backup-link"
+            try:
+                link.symlink_to(target, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symbolic links are unavailable")
+            os.environ["GUARDIAN_BACKUP_DIR"] = str(link)
+            with self.assertRaisesRegex(RuntimeError, "symbolic links"):
+                backup_scheduler.validate_backup_destination()
+
     def test_settings_are_bounded_and_loaded(self):
         self.assertEqual(
             backup_scheduler.scheduler_settings(),
