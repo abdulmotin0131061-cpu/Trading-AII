@@ -88,3 +88,21 @@ This is a virtual, read-only outcome ledger, not a broker paper-trading account.
 It excludes spread, fees, slippage, latency and broker/platform settlement
 rules; it uses the source bot's Twelve Data expiry-open comparison. It does not
 validate an alternative strategy or prove profitability.
+
+
+## Proposal validation sandbox requirements
+
+For the approval-gated `/run-validation` sandbox, configure
+`TRADING_AII_GITHUB_REPO` (for example, `owner/repository`) and
+`TRADING_AII_GITHUB_REF` to the exact branch/tag the operator intends to
+validate. The sandbox resolves that ref to a commit SHA at run start and
+records the `main.py` Git blob SHA plus evaluator, proposal, dataset and
+replay hashes. If the repository/ref cannot be resolved, it fails closed.
+Private repositories require a read-only `TRADING_AII_GITHUB_TOKEN`.
+
+Apply the updated Guardian schema to add provenance columns to
+`guardian_validation_runs`. The sandbox runs the same read-only historical
+ML feature/outcome evaluation twice against one fetched dataset snapshot;
+it does not execute proposal code or a new strategy. A reproducibility
+mismatch blocks progression. The pinned GitHub ref does not attest to the
+commit running in a separate live bot process.
