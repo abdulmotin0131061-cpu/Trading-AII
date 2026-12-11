@@ -58,6 +58,8 @@ def calculate_trade_net_pnl(
     slippage_cost = amount * slip_bps / 10_000.0
     total_cost = charges + slippage_cost
     net = gross - total_cost
+    if not all(isfinite(value) for value in (gross, slippage_cost, total_cost, net)):
+        raise ValueError("trade economics overflowed the finite numeric range")
     return {
         "result": outcome,
         "stake": amount,
@@ -117,6 +119,8 @@ def summarize_trade_economics(
 
     total_pnl = sum(pnls)
     total_stake = sum(float(item["stake"]) for item in calculated)
+    if not all(isfinite(value) for value in (equity, total_pnl, total_stake, max_drawdown, max_drawdown_percent)):
+        raise ValueError("summary economics overflowed the finite numeric range")
     return {
         "trade_count": len(calculated),
         "wins": wins,
