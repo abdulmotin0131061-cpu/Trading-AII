@@ -262,9 +262,9 @@ def indicator_new(values):
 
             self.assertIn(required, function_source)
 
-        self.assertIn('trade_id=saved_id, message_type="entry"', source)
+        self.assertIn('deliver_trade_message(saved_id, "entry"', source)
 
-        self.assertIn('trade_id=trade_id, message_type="result"', source)
+        self.assertIn('deliver_trade_message(trade_id, "result"', source)
 
 
     def test_retry_delivery_recovers_trace_id_from_persisted_trade_metadata(self):
