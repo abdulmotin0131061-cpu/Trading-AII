@@ -5193,7 +5193,7 @@ def _mark_unavailable(trade_id):
 
 def _guardian_outcome_transaction_trace(trace_id, trade_id, symbol, result,
                                         trade_side=None, learning_update_count=0,
-                                        status="ok", reason=None):
+                                        update_attempt_count=0, status="ok", reason=None):
     """Record committed outcome state without allowing Guardian to affect trading."""
     if not (GUARDIAN_OBSERVER_AVAILABLE and trace_id):
         return
@@ -5204,7 +5204,8 @@ def _guardian_outcome_transaction_trace(trace_id, trade_id, symbol, result,
             symbol=symbol, timeframe=TIMEFRAME, status=status,
             inputs={"trade_id": trade_id, "result": result, "trade_side": trade_side},
             outputs={"source_transaction_committed": status == "ok",
-                     "learning_update_count": learning_update_count},
+                     "learning_update_count": learning_update_count,
+                     "learning_update_attempt_count": update_attempt_count},
             data_quality={"transaction_boundary": "after_source_db_commit",
                           "reason": reason},
         )
@@ -5280,7 +5281,8 @@ def complete_trade_and_learn(trade_id, symbol, result, entry_price, indicator_op
         # This audit event is emitted only after the source DB commit succeeded.
         _guardian_outcome_transaction_trace(
             trace_id, trade_id, symbol, result, trade_side,
-            learning_update_count=len(learning_updates), status="ok",
+            learning_update_count=sum(int(item.get("rows_updated", 0)) for item in learning_updates),
+            update_attempt_count=len(learning_updates), status="ok",
         )
         if GUARDIAN_OBSERVER_AVAILABLE and trace_id and learning_updates:
             try:
@@ -5288,7 +5290,8 @@ def complete_trade_and_learn(trade_id, symbol, result, entry_price, indicator_op
                     trace_id=trace_id, component="learning.indicator_weights",
                     operation="apply_market_specific_accuracy_updates", symbol=symbol,
                     inputs={"trade_id": trade_id, "result": result, "trade_side": trade_side},
-                    outputs={"updates": learning_updates, "update_count": len(learning_updates)},
+                    outputs={"updates": learning_updates, "update_attempt_count": len(learning_updates),
+                             "rows_updated": sum(int(item.get("rows_updated", 0)) for item in learning_updates)},
                     data_quality={"market_scoped_updates": True,
                                   "source_transaction_committed": True},
                 )
@@ -5298,7 +5301,8 @@ def complete_trade_and_learn(trade_id, symbol, result, entry_price, indicator_op
     except Exception as exc:
         _guardian_outcome_transaction_trace(
             trace_id, trade_id, symbol, result, trade_side,
-            learning_update_count=len(learning_updates), status="error",
+            learning_update_count=sum(int(item.get("rows_updated", 0)) for item in learning_updates),
+            update_attempt_count=len(learning_updates), status="error",
             reason=type(exc).__name__,
         )
         print(f"Complete/Learn Transaction Error: {type(exc).__name__}")
