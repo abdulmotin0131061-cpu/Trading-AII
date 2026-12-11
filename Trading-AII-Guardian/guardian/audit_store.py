@@ -537,3 +537,36 @@ def paper_observations_with_economic_terms(days: int = 30) -> tuple[list[dict[st
                 "fee": float(fee), "slippage_bps": float(slip),
             }
     return observations, terms
+
+
+def pending_paper_trace_events(limit: int = 2000) -> list[dict[str, Any]]:
+    """Fetch unledgered outcome/decision pairs without a short time-window cutoff.
+
+    This scans only Guardian-owned trace storage. Outcomes are retried until a
+    valid observation is inserted; successful inserts disappear from the queue.
+    """
+    if not 1 <= limit <= 20_000:
+        raise ValueError("limit must be between 1 and 20000")
+    with _connect() as conn:
+        rows = conn.execute(
+            """SELECT decision.payload, outcome.payload
+               FROM guardian_trace_events AS outcome
+               JOIN guardian_trace_events AS decision
+                 ON decision.trace_id=outcome.trace_id
+                AND decision.component='decision.final'
+               WHERE outcome.component='outcome.verification'
+                 AND NOT EXISTS (
+                     SELECT 1 FROM guardian_paper_observations AS paper
+                     WHERE paper.trace_id=outcome.trace_id
+                 )
+               ORDER BY outcome.occurred_at ASC, outcome.event_id ASC
+               LIMIT %s""",
+            (limit,),
+        ).fetchall()
+    events: list[dict[str, Any]] = []
+    for decision_payload, outcome_payload in rows:
+        if isinstance(decision_payload, dict):
+            events.append(decision_payload)
+        if isinstance(outcome_payload, dict):
+            events.append(outcome_payload)
+    return events
