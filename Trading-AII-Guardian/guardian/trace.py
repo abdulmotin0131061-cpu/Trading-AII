@@ -96,11 +96,15 @@ def _ensure_audit_worker() -> None:
         _AUDIT_WORKER_STARTED = True
 
 
-_SECRET_KEY_PARTS = ("token", "api_key", "apikey", "password", "passwd",
-                     "secret", "authorization", "database_url", "dsn",
-                     "credential", "chat_id")
+_SECRET_KEY_PARTS = (
+    "token", "api_key", "apikey", "password", "passwd", "secret",
+    "authorization", "database_url", "dsn", "credential", "chat_id",
+    "access_token", "client_secret", "private_key", "signing_key",
+    "cookie", "session_id",
+)
 _QUERY_SECRET = re.compile(
-    r"(?i)([?&](?:apikey|api_key|token|password|secret)=)[^&\s]+"
+    r"(?i)([?&](?:x-api-key|apikey|api_key|access_token|refresh_token|"
+    r"client_secret|token|password|passwd|secret|signature|sig|auth)=)[^&\\s]+"
 )
 _TELEGRAM_TOKEN = re.compile(r"(?i)(bot)\d{6,}:[A-Za-z0-9_-]{20,}")
 _URL_CREDENTIALS = re.compile(r"(?i)([a-z][a-z0-9+.-]*://[^:/@\s]+:)[^@/\s]+(@)")
