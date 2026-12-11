@@ -140,5 +140,19 @@ class StrategyReplayTests(unittest.TestCase):
             build_setup_features_from_snapshot([1, 2], {}, volume=[1])
 
 
+    def test_setup_feature_builder_recomputes_source_atr_from_ohlc(self):
+        from guardian.strategy_replay import build_setup_features_from_snapshot
+        close = [10 + i for i in range(20)]
+        high = [value + 2 for value in close]
+        low = [value - 1 for value in close]
+        result = build_setup_features_from_snapshot(
+            close, {"directional_votes": {"BUY": 1, "SELL": 1}},
+            high=high, low=low, atr_period=3,
+        )
+        self.assertEqual(result["intermediates"]["true_range"][0], 3)
+        self.assertAlmostEqual(result["intermediates"]["atr_value"], 3)
+        self.assertEqual(len(result["intermediates"]["atr_series"]), 20)
+
+
 if __name__ == "__main__":
     unittest.main()
