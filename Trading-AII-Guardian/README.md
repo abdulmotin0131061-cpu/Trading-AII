@@ -105,6 +105,7 @@ hidden intermediate calculations after the fact.
 - `guardian/root_cause.py`: trace-linked, evidence-only root-cause hypotheses.
 - `guardian/improvement_advisor.py`: evidence-gated improvement proposal plans; no automatic patch or live edit.
 - `guardian/backtest.py`: isolated chronological expanding-window ML walk-forward evaluator.
+- `guardian/paper.py`: read-only virtual outcome ledger; pairs final decision traces with committed Twelve Data outcome traces, computes gross directional price movement and flags source-result/price mismatches. It never sends orders.
 - `docs/`: trace contract and source-bot environment template.
 - `DEPLOYMENT.md`: generic worker deployment requirements.
 - `RAILWAY.md`: prepared Railway deployment plan; it does not deploy anything.
@@ -255,6 +256,25 @@ Mode choice is persisted in Guardian PostgreSQL. It never authorizes live code
 edits, strategy changes, trade execution, merge or deployment. The automated
 patch/test runner is still not implemented.
 
+
+## Read-only paper outcome ledger
+
+The worker pairs a source-bot `decision.final` trace with its matching
+`outcome.verification` trace only after the source outcome transaction has
+committed. It stores one idempotent virtual observation per trace ID in
+`guardian_paper_observations`. The ledger computes gross directional price
+movement from observed entry/exit prices and checks that the recorded WIN/LOSS/DRAW
+agrees with the price comparison. A mismatch is retained and counted as an
+integrity warning, not silently corrected.
+
+Use `/paper` or `/paper 14` in the configured private Telegram chat for a
+30-day or 14-day summary. This is a read-only paper outcome ledger, not a broker
+paper-trading account and not an independent strategy backtest: no orders,
+capital, spread, fees, slippage or platform settlement are simulated. It only
+records source signals with correlated, committed outcomes. Twelve Data expiry
+open comparisons can differ from Quotex or another broker/platform outcome.
+A new Guardian database needs the updated `guardian/schema.sql` initialized
+before the ledger can store rows.
 
 ## Performance evidence fields
 
