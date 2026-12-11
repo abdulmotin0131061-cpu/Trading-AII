@@ -66,6 +66,33 @@ def _source_database_health() -> dict[str, Any]:
         return {"status": "error", "error_type": type(exc).__name__}
 
 
+def _backup_storage_health() -> dict[str, Any]:
+    """Check configured backup destination without assuming a mount is durable."""
+    if os.getenv("GUARDIAN_BACKUP_SCHEDULER_ENABLED", "false").strip().lower() != "true":
+        return {"status": "not_configured", "note": "Scheduled backups are disabled"}
+    raw = os.getenv("GUARDIAN_BACKUP_DIR", "").strip()
+    if not raw:
+        return {"status": "error", "reason": "GUARDIAN_BACKUP_DIR is empty"}
+    path = Path(raw).expanduser()
+    if not path.exists() or not path.is_dir():
+        return {"status": "error", "reason": "backup directory is missing or not a directory"}
+    if not os.access(path, os.W_OK | os.X_OK):
+        return {"status": "error", "reason": "backup directory is not writable"}
+    try:
+        usage = shutil.disk_usage(path)
+    except OSError as exc:
+        return {"status": "error", "error_type": type(exc).__name__}
+    free_percent = round(usage.free / usage.total * 100, 2) if usage.total else None
+    return {
+        "status": "warning" if free_percent is not None and free_percent < 10 else "ok",
+        "path_configured": True,
+        "free_bytes": usage.free,
+        "free_percent": free_percent,
+        "durability": "not_verifiable",
+        "note": "A writable path does not prove that the platform mounted persistent storage.",
+    }
+
+
 def _resource_health() -> dict[str, Any]:
     path = Path(os.getenv("GUARDIAN_DATA_DIR", ".")).resolve()
     try:
@@ -206,6 +233,7 @@ def check_health() -> dict[str, Any]:
         return result
 
     result["checks"]["source_database_readonly"] = _source_database_health()
+    result["checks"]["backup_storage"] = _backup_storage_health()
     result["checks"]["resources"] = _resource_health()
     result["checks"]["network"] = _network_health()
     statuses = [item.get("status") for item in result["checks"].values()]
