@@ -132,6 +132,57 @@ class BackupTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "symbolic links"):
                 backup.verify_backup(link)
 
+    def test_verify_rejects_non_object_manifest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Path(folder) / "guardian-test.dump"
+            archive.write_bytes(b"archive")
+            archive.with_suffix(".json").write_text("[]")
+            with self.assertRaisesRegex(ValueError, "JSON object"):
+                backup.verify_backup(archive)
+
+    def test_verify_rejects_symbolic_link_manifest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive = root / "guardian-test.dump"
+            archive.write_bytes(b"archive")
+            real_manifest = root / "real.json"
+            real_manifest.write_text("{}")
+            link = archive.with_suffix(".json")
+            try:
+                link.symlink_to(real_manifest)
+            except (OSError, NotImplementedError):
+                self.skipTest("symbolic links are unavailable")
+            with self.assertRaisesRegex(ValueError, "symbolic links"):
+                backup.verify_backup(archive)
+
+    def test_prune_skips_symbolic_link_archive_without_deleting_target(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            target = root / "real.dump"
+            target.write_bytes(b"do not delete")
+            link = root / "guardian-20250101T000000Z.dump"
+            try:
+                link.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("symbolic links are unavailable")
+            with patch.object(backup, "_backup_dir", return_value=root):
+                removed = backup.prune_backups(
+                    retention_days=30,
+                    now=__import__("datetime").datetime.fromisoformat("2026-12-11T00:00:00+00:00")
+                )
+            self.assertEqual(removed, [])
+            self.assertTrue(target.exists())
+
+    def test_prune_skips_symlink_backup_directory(self):
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as target:
+            link = Path(folder) / "backups"
+            try:
+                link.symlink_to(target, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symbolic links are unavailable")
+            with patch.object(backup, "_backup_dir", return_value=link):
+                self.assertEqual(backup.prune_backups(), [])
+
     def test_retention_bounds(self):
         with self.assertRaises(ValueError):
             backup.prune_backups(retention_days=0)
