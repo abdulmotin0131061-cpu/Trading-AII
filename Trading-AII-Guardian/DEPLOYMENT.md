@@ -46,3 +46,30 @@ The watchdog depends on the Guardian database and Telegram being reachable.
 If the Guardian database itself is unavailable, it logs that limitation; a
 separate external uptime monitor is still recommended for database/network
 outages. It does not auto-restart or modify the Trading-AII signal bot.
+
+
+## Health and integrity monitoring
+
+The worker runs periodic health checks (default every five minutes) for:
+- Guardian PostgreSQL connectivity and required Guardian tables.
+- Source PostgreSQL connectivity, enforced read-only transaction mode, and the
+  required `trades` columns used by lifecycle reconciliation.
+- Market-data provider TCP reachability and freshness/error rates from observed
+  API response trace events. TCP reachability does not prove provider
+  authentication, quota availability, or candle correctness.
+- Telegram API TCP reachability when Guardian Telegram credentials are set.
+- Trace-writer thread liveness, queue utilization, persistence failures and
+  dropped events.
+- Disk free space, system memory availability, process peak RSS, CPU load and
+  system/database clock offset.
+
+Health checks are evidence monitors, not automatic repair actions. A missing
+optional source read-only database is reported as not configured; lifecycle
+reconciliation is then unavailable. Missing recent market-data events are
+reported as unknown rather than a confirmed provider outage.
+
+The independent watchdog only monitors the main worker heartbeat. It must run
+in a separate service/process and shares the Guardian database and Telegram
+delivery path. If the Guardian database or Telegram network is unavailable,
+the watchdog cannot reliably send an alert; configure an external uptime
+monitor for those independent failure domains.
