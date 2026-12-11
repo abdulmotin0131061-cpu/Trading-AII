@@ -131,7 +131,7 @@ def run_once():
     if now_monotonic - _last_paper_poll_monotonic >= 300:
         _last_paper_poll_monotonic = now_monotonic
         try:
-            paper_events = _recent_events(hours=48)
+            paper_events = pending_paper_trace_events(limit=2000)
             paper_status = sync_paper_ledger(paper_events)
             if paper_status["inserted"] or paper_status["mismatches"]:
                 logger.info(
