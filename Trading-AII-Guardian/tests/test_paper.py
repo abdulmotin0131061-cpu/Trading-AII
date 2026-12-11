@@ -85,6 +85,40 @@ class PaperObservationTests(unittest.TestCase):
         self.assertEqual(result["mismatches"], 0)
 
     @patch("guardian.paper._connect")
+    def test_multiple_observations_share_one_database_transaction(self, connect):
+        import copy
+        connection = MagicMock()
+        connection.__enter__.return_value = connection
+        connection.execute.return_value.fetchone.side_effect = [
+            ("12345678-1234-5678-1234-567812345678",),
+            ("87654321-4321-8765-4321-876543218765",),
+        ]
+        connect.return_value = connection
+        decision2 = copy.deepcopy(self.decision)
+        outcome2 = copy.deepcopy(self.outcome)
+        decision2["trace_id"] = "87654321-4321-8765-4321-876543218765"
+        outcome2["trace_id"] = decision2["trace_id"]
+        result = sync_paper_ledger([self.decision, self.outcome, decision2, outcome2])
+        self.assertEqual(result, {"inserted": 2, "mismatches": 0, "skipped": 0})
+        connect.assert_called_once_with()
+        self.assertEqual(connection.execute.call_count, 2)
+
+    @patch("guardian.paper._connect")
+    def test_missing_or_invalid_pairs_do_not_open_database(self, connect):
+        result = sync_paper_ledger([self.outcome])
+        self.assertEqual(result, {"inserted": 0, "mismatches": 0, "skipped": 1})
+        connect.assert_not_called()
+
+    @patch("guardian.paper._connect")
+    def test_database_failure_propagates_for_safe_batch_retry(self, connect):
+        connection = MagicMock()
+        connection.__enter__.return_value = connection
+        connection.execute.side_effect = RuntimeError("temporary database failure")
+        connect.return_value = connection
+        with self.assertRaisesRegex(RuntimeError, "temporary database failure"):
+            sync_paper_ledger([self.decision, self.outcome])
+
+    @patch("guardian.paper._connect")
     def test_summary_query_only_averages_integrity_matched_results(self, connect):
         connection = MagicMock()
         connection.__enter__.return_value = connection
