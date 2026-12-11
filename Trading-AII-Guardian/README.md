@@ -22,7 +22,7 @@ Implemented on the feature branch:
 - Optional Telegram issue alerts and Asia/Dhaka daily reports, persisted in Guardian PostgreSQL.
 - Private Telegram issue/proposal/mode controls: /issues, /memory, /ack, /ignore, /fixed (user-reported only), /reopen, /proposals, /approve-test, /reject-proposal, /mode, /health, /brain, /purpose and /validate; only the configured chat can issue commands.
 - Three persistent operating modes: Observer (default, monitoring and alerts only), Investigator (evidence-linked analysis), and Improvement (investigation plus saved proposals). No mode can change live code, strategy or execute trades.
-- Evidence-linked root-cause hypotheses and persisted improvement proposals with explicit test plans; user approval only authorizes isolated testing, not live release.
+- Evidence-linked root-cause hypotheses and persisted improvement proposals with explicit test plans; prior issue history and proposal decisions are fed into new investigations as non-causal context. Read-only validation results are stored with market/sample metadata; user approval only authorizes isolated testing, not live release.
 - Acknowledged/ignored non-critical issues are suppressed; critical issues may be escalated again with an explanation.
 - Read-only GitHub tree/hash monitoring detects added, changed and deleted files, stores snapshots, and reports changes without modifying or deploying code; selected Python files also receive AST function-body hash comparison.
 - Purpose/dependency inventory preserves qualified class/nested function names, module/function docstring summaries, uniquely resolved static call edges, ambiguous references and a persisted 24-hour runtime-observation window (heuristic, not semantic proof).
