@@ -32,6 +32,22 @@ class HealthTests(unittest.TestCase):
             result = health._backup_storage_health()
         self.assertEqual(result["status"], "error")
 
+    def test_enabled_backup_storage_rejects_symlink_directory(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as target:
+            link = __import__("pathlib").Path(folder) / "backup-link"
+            try:
+                link.symlink_to(target, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symbolic links are unavailable")
+            with patch.dict("os.environ", {
+                "GUARDIAN_BACKUP_SCHEDULER_ENABLED": "true",
+                "GUARDIAN_BACKUP_DIR": str(link),
+            }, clear=True):
+                result = health._backup_storage_health()
+            self.assertEqual(result["status"], "error")
+            self.assertIn("symbolic link", result["reason"])
+
     def test_enabled_backup_storage_reports_non_durable_mount_caveat(self):
         import tempfile
         with tempfile.TemporaryDirectory() as folder, \
