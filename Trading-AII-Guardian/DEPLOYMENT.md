@@ -58,8 +58,10 @@ The worker runs periodic health checks (default every five minutes) for:
   API response trace events. TCP reachability does not prove provider
   authentication, quota availability, or candle correctness.
 - Telegram API TCP reachability when Guardian Telegram credentials are set.
-- Trace-writer thread liveness, queue utilization, persistence failures and
+- Trace-writer thread liveness, queue utilization, persistence retries/failures and
   dropped events.
+- Enabled backup destination existence, writability and free space; durable
+  volume attachment itself cannot be proven by the health check.
 - Disk free space, system memory availability, process peak RSS, CPU load and
   system/database clock offset.
 
@@ -106,3 +108,28 @@ ML feature/outcome evaluation twice against one fetched dataset snapshot;
 it does not execute proposal code or a new strategy. A reproducibility
 mismatch blocks progression. The pinned GitHub ref does not attest to the
 commit running in a separate live bot process.
+
+
+## Optional scheduled backup service
+
+Run scheduled backups as a **separate service/process**, not inside the main
+Guardian worker. Attach a persistent protected volume mounted at `/data`, and
+set `GUARDIAN_BACKUP_DIR=/data/guardian-backups`. The parent mount directory
+must already exist and be writable; the scheduler refuses to start if it is
+missing. Override the service command with:
+
+```bash
+python -m guardian.backup_scheduler
+```
+
+Set `GUARDIAN_BACKUP_SCHEDULER_ENABLED=true`,
+`GUARDIAN_BACKUP_INTERVAL_HOURS=24`,
+`GUARDIAN_BACKUP_RETENTION_DAYS=30`, and
+`GUARDIAN_BACKUP_RETRY_MINUTES=15`. Give this service the Guardian-only
+`GUARDIAN_DATABASE_URL`; never point it at the source trading database.
+Verify a generated archive with `python -m guardian.backup verify PATH`.
+
+A mounted path is not proof of encryption, off-site replication or successful
+restore. Configure those separately and perform a restore drill into a
+different database before relying on the backups. Do not run the scheduler
+until the persistent volume and its access controls have been verified.
