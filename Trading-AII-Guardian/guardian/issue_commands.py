@@ -14,7 +14,8 @@ from .audit_store import (
 from .notifications import configured_chat_id, poll_telegram_updates, send_telegram
 from .health import check_health
 from .backtest import run_source_walk_forward
-from .llm_analysis import get_brain_status\nfrom .memory import recent_memory
+from .llm_analysis import get_brain_status
+from .memory import recent_memory
 
 ISSUE_ID = re.compile(r"^guardian-[0-9a-f]{24}$")
 PROPOSAL_ID = re.compile(r"^guardian-proposal-[0-9a-f]{12}$")
@@ -28,6 +29,7 @@ def _reply_for_command(text: str) -> str | None:
         return (
             "Trading-AII Guardian commands:\n"
             "/issues — recent open issues\n"
+            "/memory guardian-<24hex> — issue recurrence and audit history\n"
             "/ack guardian-<24hex> [note] — acknowledge; suppress ordinary repeats\n"
             "/ignore guardian-<24hex> [note] — suppress unless critical risk\n"
             "/fixed guardian-<24hex> [note] — you report a fix; Guardian has NOT verified it\n"
