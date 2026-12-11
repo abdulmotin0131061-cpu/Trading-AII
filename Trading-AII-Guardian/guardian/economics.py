@@ -151,3 +151,79 @@ def summarize_trade_economics(
         },
         "per_trade": calculated,
     }
+
+
+def summarize_paper_observations(
+    observations: Iterable[Mapping[str, Any]],
+    terms_by_trace_id: Mapping[str, Mapping[str, Any]],
+    *,
+    starting_equity: float,
+) -> dict[str, Any]:
+    """Join verified paper outcomes to explicit per-trade economics assumptions.
+
+    Observations with a result/price integrity mismatch are excluded. An
+    observation without explicit stake and payout terms is counted as missing,
+    never assigned defaults. The input may be unordered; timezone-aware
+    occurred_at timestamps determine the equity-curve order.
+    """
+    from datetime import datetime
+
+    rows = list(observations)
+    seen: set[str] = set()
+    eligible: list[tuple[datetime, dict[str, Any]]] = []
+    missing_terms = 0
+    integrity_excluded = 0
+    for index, observation in enumerate(rows):
+        trace_id = str(observation.get("trace_id") or "")
+        if not trace_id:
+            raise ValueError(f"paper observation at index {index} has no trace_id")
+        if trace_id in seen:
+            raise ValueError(f"duplicate paper observation trace_id: {trace_id}")
+        seen.add(trace_id)
+        if observation.get("result_integrity") != "MATCH":
+            integrity_excluded += 1
+            continue
+        terms = terms_by_trace_id.get(trace_id)
+        if not isinstance(terms, Mapping) or "stake" not in terms or "payout_rate" not in terms:
+            missing_terms += 1
+            continue
+        timestamp = observation.get("occurred_at")
+        try:
+            occurred = timestamp if isinstance(timestamp, datetime) else datetime.fromisoformat(
+                str(timestamp).replace("Z", "+00:00")
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"invalid occurred_at for trace_id {trace_id}") from exc
+        if occurred.tzinfo is None or occurred.utcoffset() is None:
+            raise ValueError(f"occurred_at for trace_id {trace_id} must include a timezone")
+        trade = {
+            "result": observation.get("result"),
+            "stake": terms["stake"],
+            "payout_rate": terms["payout_rate"],
+            "fee": terms.get("fee", 0.0),
+            "slippage_bps": terms.get("slippage_bps", 0.0),
+        }
+        eligible.append((occurred, trade))
+
+    eligible.sort(key=lambda item: item[0])
+    if not eligible:
+        return {
+            "eligible_trade_count": 0,
+            "missing_terms_count": missing_terms,
+            "integrity_excluded_count": integrity_excluded,
+            "economics": None,
+            "status": "INSUFFICIENT_EXPLICIT_ECONOMIC_DATA",
+            "note": "No integrity-matched paper observations have complete explicit stake and payout terms.",
+        }
+    summary = summarize_trade_economics(
+        [trade for _, trade in eligible],
+        starting_equity=starting_equity,
+    )
+    return {
+        "eligible_trade_count": len(eligible),
+        "missing_terms_count": missing_terms,
+        "integrity_excluded_count": integrity_excluded,
+        "economics": summary,
+        "status": "ESTIMATED_FROM_EXPLICIT_TERMS",
+        "note": "Chronological estimate from matched paper outcomes and caller-supplied terms; not a broker statement.",
+    }
