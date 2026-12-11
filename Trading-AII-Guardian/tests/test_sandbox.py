@@ -65,6 +65,26 @@ class ProposalSandboxTests(unittest.TestCase):
         save.assert_called_once()
         self.assertEqual(result["persistence_status"], "SAVED_TO_GUARDIAN_DATABASE")
 
+    def test_reproducible_but_insufficient_data_is_blocked(self):
+        report = {
+            "status": "INSUFFICIENT_DATA", "usable_samples": 20,
+            "rejected_rows": 0, "fold_count": 0, "folds": [],
+            "limitations": [],
+        }
+        with patch.object(sandbox, "_source_identity", return_value={
+            "repository": "org/repo", "git_ref": "feature",
+            "commit_sha": "c" * 40, "source_path": "main.py",
+            "source_blob_sha": "b" * 40, "evaluator_sha256": "e" * 64,
+        }), patch.object(sandbox.backtest, "fetch_readonly_training_records", return_value=records()), \
+             patch.object(sandbox.backtest, "run_walk_forward", return_value=report), \
+             patch.object(sandbox, "settings", SimpleNamespace(audit_database_url="")):
+            result = sandbox.run_proposal_sandbox(
+                self.proposal, "EUR/USD", "BUY", "1min", min_train=30, test_window=10
+            )
+        self.assertTrue(result["reproducible"])
+        self.assertFalse(result["evaluation_complete"])
+        self.assertEqual(result["sandbox_status"], "INSUFFICIENT_EVALUATION_BLOCKED")
+
     def test_missing_source_pin_fails_closed(self):
         with patch.object(sandbox, "settings", SimpleNamespace(source_github_repo="", source_github_ref="")):
             with self.assertRaises(RuntimeError):
