@@ -363,3 +363,5 @@ Pinned formula comparisons against the source snapshot and their exact limitatio
 ## End-to-end Guardian pipeline replay
 
 The approval-gated offline feature → historical evidence → ML training/prediction → final decision orchestrator is documented in [`docs/END_TO_END_PIPELINE_REPLAY.md`](docs/END_TO_END_PIPELINE_REPLAY.md). It is Guardian-side composition only, not source-vs-live-bot parity or a full strategy backtest.
+
+- `guardian/shadow.py`: approval-gated paired baseline/candidate comparison; `run_paired_candle_strategy_comparison` evaluates both reviewed strategies on identical point-in-time candle prefixes and scores against the next candle close. Not broker-settlement parity.
