@@ -458,3 +458,82 @@ def get_trace_event_page(trace_id: str, page: int = 1,
         ).fetchall()
     keys = ("occurred_at", "component", "operation", "status", "duration_ms", "payload")
     return int(total), [dict(zip(keys, row)) for row in rows]
+
+
+def record_paper_economic_terms(
+    trace_id: str, *, stake: float, payout_rate: float,
+    fee: float = 0.0, slippage_bps: float = 0.0,
+) -> bool:
+    """Store explicit per-observation assumptions once; never overwrite them.
+
+    Returns True for a new row and False for an identical existing row.
+    Conflicting re-submissions fail closed and require a separately reviewed
+    correction workflow rather than silently changing historical assumptions.
+    """
+    from .economics import _finite_nonnegative, _finite_positive
+
+    trace_uuid = UUID(str(trace_id))
+    amount = _finite_positive(stake, "stake")
+    payout = _finite_nonnegative(payout_rate, "payout_rate")
+    charges = _finite_nonnegative(fee, "fee")
+    slip = _finite_nonnegative(slippage_bps, "slippage_bps")
+    if slip > 10_000:
+        raise ValueError("slippage_bps cannot exceed 10,000")
+    with _connect() as conn:
+        observation = conn.execute(
+            """SELECT result_integrity FROM guardian_paper_observations
+               WHERE trace_id=%s""", (trace_uuid,)
+        ).fetchone()
+        if not observation:
+            raise ValueError("paper observation does not exist")
+        if observation[0] != "MATCH":
+            raise ValueError("economic terms are allowed only for integrity-matched observations")
+        inserted = conn.execute(
+            """INSERT INTO guardian_paper_economic_terms
+               (trace_id, stake, payout_rate, fee, slippage_bps)
+               VALUES (%s,%s,%s,%s,%s)
+               ON CONFLICT (trace_id) DO NOTHING
+               RETURNING trace_id""",
+            (trace_uuid, amount, payout, charges, slip),
+        ).fetchone()
+        if inserted:
+            return True
+        existing = conn.execute(
+            """SELECT stake, payout_rate, fee, slippage_bps
+               FROM guardian_paper_economic_terms WHERE trace_id=%s""",
+            (trace_uuid,),
+        ).fetchone()
+    expected = (amount, payout, charges, slip)
+    if existing is None or tuple(float(v) for v in existing) != expected:
+        raise ValueError("conflicting immutable economic terms already exist for this trace")
+    return False
+
+
+def paper_observations_with_economic_terms(days: int = 30) -> tuple[list[dict[str, Any]], dict[str, dict[str, float]]]:
+    """Read matched observations and their explicit immutable terms."""
+    if not 1 <= days <= 365:
+        raise ValueError("days must be between 1 and 365")
+    with _connect() as conn:
+        rows = conn.execute(
+            """SELECT o.trace_id, o.result, o.result_integrity, o.occurred_at,
+                      t.stake, t.payout_rate, t.fee, t.slippage_bps
+               FROM guardian_paper_observations o
+               LEFT JOIN guardian_paper_economic_terms t ON t.trace_id=o.trace_id
+               WHERE o.occurred_at >= NOW() - (%s * INTERVAL '1 day')
+               ORDER BY o.occurred_at ASC, o.trace_id ASC""",
+            (days,),
+        ).fetchall()
+    observations: list[dict[str, Any]] = []
+    terms: dict[str, dict[str, float]] = {}
+    for trace_id, result, integrity, occurred_at, stake, payout, fee, slip in rows:
+        key = str(trace_id)
+        observations.append({
+            "trace_id": key, "result": result,
+            "result_integrity": integrity, "occurred_at": occurred_at,
+        })
+        if stake is not None:
+            terms[key] = {
+                "stake": float(stake), "payout_rate": float(payout),
+                "fee": float(fee), "slippage_bps": float(slip),
+            }
+    return observations, terms
