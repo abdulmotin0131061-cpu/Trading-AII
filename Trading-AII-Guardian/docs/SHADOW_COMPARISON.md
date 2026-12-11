@@ -1,11 +1,18 @@
 # Paired Shadow Comparison
 
-The `guardian.shadow` module evaluates a **paired decision stream**. Each
-case must contain a stable `case_id`, the existing bot's baseline decision,
-a separately generated candidate decision, and the realized WIN/LOSS/DRAW
-outcome. Both decisions must correspond to the same point-in-time market input.
+The `guardian.shadow` module compares paired decisions against an **independent
+market-direction label**, not the source bot's WIN/LOSS trade result. Each case
+must contain a stable `case_id`, baseline and candidate decisions, and
+`market_direction` equal to UP, DOWN or FLAT. Both decisions must use the same
+point-in-time input. Directional accuracy is calculated only for UP/DOWN
+samples; FLAT is reported separately. NO_TRADE reduces signal coverage and is
+not counted as a directional prediction.
 
-Example (inside the Guardian package directory):
+This distinction is essential: a WIN/LOSS label belongs to the original
+baseline trade and cannot be reused as ground truth for a candidate strategy.
+Doing so would bias candidate evaluation. If independent market direction
+cannot be established from timestamp-aligned entry/expiry prices, the
+comparison must not claim candidate accuracy.
 
 ```python
 from guardian.shadow import compare_shadow_decisions
@@ -20,22 +27,19 @@ report = compare_shadow_decisions(
 ```
 
 The evaluator refuses unapproved proposals, duplicate/missing case IDs,
-invalid labels, and an expected dataset hash mismatch. Its SHA-256 fingerprint
-is deterministic and independent of input row ordering. Results distinguish
-directional accuracy from signal coverage so a candidate cannot appear better
-merely by emitting fewer signals without that fact being visible.
+invalid decision/direction labels, and an expected dataset hash mismatch.
+Its SHA-256 fingerprint is deterministic and independent of input row order.
 
 ## Important current boundary
 
-This is the comparison/evaluation layer, **not yet a full strategy replay
-adapter**. It does not import `main.py` (which has live database/API startup
-side effects), execute proposal code, fetch candles, or generate candidate
-signals. A separate isolated replay adapter still needs to reconstruct the
-bot's exact point-in-time inputs and decision logic from version-pinned source
-and historical candle data. Until that adapter is implemented and independently
-tested, this module can compare supplied paired outputs only; it must not be
-described as proof that an alternative strategy beats the live bot.
+This is a comparison/evaluation layer, not a full strategy replay adapter. It
+does not import `main.py`, execute proposal code, fetch candles, or generate
+candidate signals. The candle replay adapter currently accepts reviewed pure
+evaluator callables, but the source bot's full indicator, historical-evidence,
+and ML state pipeline has not yet been extracted. Until that work is complete,
+this module compares supplied paired outputs only; it must not be described as
+proof that an alternative strategy beats the live bot.
 
-No broker or exchange order endpoint is called. No source-bot database is
-written. A completed comparison is evidence for human review only, never
-permission to release a proposal to live trading.
+No broker endpoint is called. No source-bot database is written. A completed
+comparison is evidence for human review only, never permission to release a
+proposal to live trading.
