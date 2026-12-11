@@ -70,6 +70,7 @@ class PaperObservationTests(unittest.TestCase):
 
     def test_missing_symbol_or_timeframe_is_rejected(self):
         self.decision["symbol"] = ""
+        self.outcome["symbol"] = ""
         self.assertIsNone(build_paper_observation(self.decision, self.outcome))
 
     @patch("guardian.paper._connect")
