@@ -277,9 +277,14 @@ def save_validation_run(symbol: str, side: str, timeframe: str,
                         report: dict[str, Any]) -> None:
     with _connect() as conn:
         conn.execute(
-            """INSERT INTO guardian_validation_runs(symbol, side, timeframe, report)
-               VALUES (%s, %s, %s, %s)""",
-            (symbol, side, timeframe, Jsonb(report)),
+            """INSERT INTO guardian_validation_runs
+               (symbol, side, timeframe, proposal_id, source_commit_sha,
+                dataset_sha256, reproducible, report)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+            (symbol, side, timeframe, report.get("proposal_id"),
+             (report.get("source_version") or {}).get("commit_sha"),
+             report.get("dataset_sha256"), report.get("reproducible"),
+             Jsonb(report)),
         )
 
 
