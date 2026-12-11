@@ -186,3 +186,134 @@ def macd_series(
         "signal": decision,
         "strength": strength,
     }
+
+
+def wilder_adx_components(
+    high: Iterable[float], low: Iterable[float], close: Iterable[float], period: int = 14
+) -> tuple[float | None, float | None, float | None]:
+    """Mirror source _wilder_adx_components, including its minimum-history gate."""
+    highs = _finite_series(high, "high")
+    lows = _finite_series(low, "low")
+    closes = _finite_series(close, "close")
+    if len(highs) != len(lows) or len(highs) != len(closes):
+        raise ValueError("high, low and close must have equal lengths")
+    if isinstance(period, bool) or not isinstance(period, int) or period < 1:
+        raise ValueError("period must be a positive integer")
+    if any(h < l for h, l in zip(highs, lows)):
+        raise ValueError("high cannot be below low")
+    if len(highs) < 2 * period + 2:
+        return None, None, None
+
+    tr, plus_dm, minus_dm = [], [], []
+    for i in range(1, len(highs)):
+        tr.append(max(
+            highs[i] - lows[i],
+            abs(highs[i] - closes[i - 1]),
+            abs(lows[i] - closes[i - 1]),
+        ))
+        up = highs[i] - highs[i - 1]
+        down = lows[i - 1] - lows[i]
+        plus_dm.append(up if up > down and up > 0 else 0.0)
+        minus_dm.append(down if down > up and down > 0 else 0.0)
+
+    atr_sm = sum(tr[:period])
+    plus_sm = sum(plus_dm[:period])
+    minus_sm = sum(minus_dm[:period])
+    dx_values, plus_di_values, minus_di_values = [], [], []
+    for i in range(period, len(tr)):
+        atr_sm = atr_sm - atr_sm / period + tr[i]
+        plus_sm = plus_sm - plus_sm / period + plus_dm[i]
+        minus_sm = minus_sm - minus_sm / period + minus_dm[i]
+        if atr_sm <= 0:
+            continue
+        plus_di = 100.0 * plus_sm / atr_sm
+        minus_di = 100.0 * minus_sm / atr_sm
+        total = plus_di + minus_di
+        dx = 100.0 * abs(plus_di - minus_di) / total if total > 0 else 0.0
+        dx_values.append(dx)
+        plus_di_values.append(plus_di)
+        minus_di_values.append(minus_di)
+    if len(dx_values) < period:
+        return None, None, None
+    adx = sum(dx_values[:period]) / period
+    for value in dx_values[period:]:
+        adx = ((period - 1) * adx + value) / period
+    return adx, plus_di_values[-1], minus_di_values[-1]
+
+
+def bollinger_series(
+    close: Iterable[float], period: int = 20, multiplier: float = 2.0
+) -> dict[str, float | str]:
+    """Mirror source Bollinger bands using population standard deviation (ddof=0)."""
+    values = _finite_series(close, "close")
+    if isinstance(period, bool) or not isinstance(period, int) or period < 1:
+        raise ValueError("period must be a positive integer")
+    if not isfinite(float(multiplier)) or multiplier < 0:
+        raise ValueError("multiplier must be finite and non-negative")
+    if len(values) < period:
+        return {"status": "UNAVAILABLE"}
+    window = values[-period:]
+    middle = sum(window) / period
+    variance = sum((value - middle) ** 2 for value in window) / period
+    std = variance ** 0.5
+    upper = middle + multiplier * std
+    lower = middle - multiplier * std
+    width = max(upper - lower, 1e-12)
+    position = (values[-1] - lower) / width
+    previous = values[-2] if len(values) >= 2 else values[-1]
+    price = values[-1]
+    if price <= lower and price >= previous:
+        signal, strength = "BUY", 0.82
+    elif price >= upper and price <= previous:
+        signal, strength = "SELL", 0.82
+    elif position > 0.80 and price > previous and price > middle:
+        signal, strength = "BUY", 0.55
+    elif position < 0.20 and price < previous and price < middle:
+        signal, strength = "SELL", 0.55
+    else:
+        signal, strength = "HOLD", 0.0
+    return {
+        "status": "AVAILABLE", "middle": middle, "std": std,
+        "upper": upper, "lower": lower, "position": position,
+        "signal": signal, "strength": strength,
+    }
+
+
+def vwap_series(
+    high: Iterable[float], low: Iterable[float], close: Iterable[float],
+    volume: Iterable[float | None],
+) -> dict[str, float | str]:
+    """Mirror source VWAP: invalid volume -> 0, negative values retained."""
+    highs = _finite_series(high, "high")
+    lows = _finite_series(low, "low")
+    closes = _finite_series(close, "close")
+    raw_volume = list(volume)
+    if not (len(highs) == len(lows) == len(closes) == len(raw_volume)):
+        raise ValueError("OHLCV series must have equal lengths")
+    clean_volume = []
+    for value in raw_volume:
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError):
+            numeric = 0.0
+        clean_volume.append(numeric if isfinite(numeric) else 0.0)
+    total = sum(clean_volume)
+    if total <= 0:
+        return {"status": "UNAVAILABLE", "signal": "HOLD", "strength": 0.0}
+    typical = [(h + l + c) / 3.0 for h, l, c in zip(highs, lows, closes)]
+    weighted = sum(price * vol for price, vol in zip(typical, clean_volume))
+    vwap = weighted / total
+    price = closes[-1]
+    distance = (price - vwap) / max(abs(vwap), 1e-12)
+    if price > vwap:
+        signal = "BUY"
+    elif price < vwap:
+        signal = "SELL"
+    else:
+        signal = "HOLD"
+    strength = min(1.0, 0.60 + abs(distance) * 20) if signal != "HOLD" else 0.0
+    return {
+        "status": "AVAILABLE", "vwap": vwap, "price": price,
+        "distance": distance, "total_volume": total,
+        "signal": signal, "strength": strength,
+    }
