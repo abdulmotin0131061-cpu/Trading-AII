@@ -23,6 +23,9 @@ INSTRUCTIONS = (
     "Give up to three plausible causes, a confidence level with reasons, and safe "
     "read-only checks to confirm or reject each cause. Do not recommend changing live "
     "strategy parameters, executing trades, deploying code, or claiming profitability. "
+    "Treat prior diagnoses and user decisions as historical context only, not proof. "
+    "A rejected proposal is a user decision, not evidence that its hypothesis was false. "
+    "A prior validation applies only to its recorded symbol/side/timeframe/sample and is not a full strategy backtest. "
     "If evidence is insufficient, say so plainly."
 )
 _SECRET_PATTERN = re.compile(
@@ -65,12 +68,46 @@ def _issue_summary(issue: dict) -> dict:
                 for item in value[:10]
                 if isinstance(item, (str, int, float, bool)) or item is None
             ]
+    history = issue.get("historical_context") or {}
+    safe_history = {
+        "prior_occurrence_count": int(history.get("prior_occurrence_count", 0) or 0),
+        "prior_diagnoses": [],
+        "prior_decisions": [],
+        "prior_validations": [],
+        "interpretation": "Historical context only; not proof of current cause.",
+    }
+    for item in history.get("prior_diagnoses", [])[:3]:
+        if isinstance(item, dict):
+            safe_history["prior_diagnoses"].append({
+                "hypothesis_summary": _safe_text(item.get("hypothesis_summary"), 200),
+                "confidence_band": _safe_text(item.get("confidence_band"), 80),
+                "created_at": _safe_text(item.get("created_at"), 80),
+            })
+    for item in history.get("prior_decisions", [])[:3]:
+        if isinstance(item, dict):
+            safe_history["prior_decisions"].append({
+                "decision": _safe_text(item.get("decision"), 80),
+                "proposal_id": _safe_text(item.get("proposal_id"), 80),
+                "created_at": _safe_text(item.get("created_at"), 80),
+            })
+    for item in history.get("prior_validations", [])[:3]:
+        if isinstance(item, dict):
+            safe_history["prior_validations"].append({
+                key: _safe_text(value, 100) if isinstance(value, str) else value
+                for key, value in item.items()
+                if key in {"validation_status", "market_symbol", "market_side", "timeframe",
+                           "sample_count", "fold_count", "accuracy_percent",
+                           "majority_baseline_accuracy_percent", "brier_score", "log_loss",
+                           "created_at"}
+                and isinstance(value, (str, int, float, bool, type(None)))
+            })
     return {
         "component": _safe_text(issue.get("component")),
         "symptom": _safe_text(issue.get("symptom")),
         "title": _safe_text(issue.get("title")),
         "severity": _safe_text(issue.get("severity"), 40),
         "evidence": allowed,
+        "historical_context": safe_history,
     }
 
 
