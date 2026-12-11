@@ -117,3 +117,20 @@ instrumented. The Guardian adapter and redaction hardening are committed,
 but `main.py` has **not** yet been patched at every calculation point.
 Until those source hooks are added and a trace-coverage test passes, all
 signals must be labelled `INCOMPLETE` for calculation audit purposes.
+
+
+## Trace writer resilience and redaction
+
+Trace events are written to the local structured log first. When the Guardian
+audit database is configured, a bounded background worker attempts persistence
+up to three times with short exponential delays; this retry never runs on the
+trading signal thread. If all attempts fail, the event remains in the local
+log and the writer failure counter is raised. Queue overflow is separately
+counted as a dropped database-persistence event. Neither condition may be
+reported as a successfully persisted audit event.
+
+The serializer redacts credential-like fields, Telegram bot tokens, common
+API-key query parameters, URL-embedded passwords and Bearer authorization
+values. Redaction is defense in depth, not permission to log secrets: callers
+must still omit credentials, raw authorization headers, private account data
+and full provider URLs from trace payloads.
