@@ -365,3 +365,19 @@ Pinned formula comparisons against the source snapshot and their exact limitatio
 The approval-gated offline feature → historical evidence → ML training/prediction → final decision orchestrator is documented in [`docs/END_TO_END_PIPELINE_REPLAY.md`](docs/END_TO_END_PIPELINE_REPLAY.md). It is Guardian-side composition only, not source-vs-live-bot parity or a full strategy backtest.
 
 - `guardian/shadow.py`: approval-gated paired baseline/candidate comparison; `run_paired_candle_strategy_comparison` evaluates both reviewed strategies on identical point-in-time candle prefixes and scores against the next candle close. Not broker-settlement parity.
+
+
+## Immutable paper-ledger economics terms
+
+Guardian now has a separate append-only `guardian_paper_economic_terms`
+table. The private Telegram command
+`/paper-terms TRACE_ID STAKE PAYOUT_RATE [FEE] [SLIPPAGE_BPS]` records
+explicit assumptions only for an existing integrity-matched paper observation.
+A retry with identical values is idempotent; conflicting values are rejected,
+not overwritten. No stake, payout or costs are inferred.
+
+Run `/paper-economics [days] STARTING_EQUITY` to calculate net P&L,
+stake-normalized expectancy, profit factor and drawdown from those explicit
+terms. Mismatched outcomes and observations without terms are excluded and
+reported separately. The estimate is not a broker statement, does not model
+fills/settlement, and must not be interpreted as live account performance.
