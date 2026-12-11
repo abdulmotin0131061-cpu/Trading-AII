@@ -127,5 +127,73 @@ class PureIndicatorTests(unittest.TestCase):
         self.assertEqual(unavailable["status"], "UNAVAILABLE")
 
 
+    def test_pandas_reference_parity_for_rsi_atr_ema_macd_and_bollinger(self):
+        import math
+        import pandas as pd
+        from guardian.indicators import (
+            bollinger_series, exponential_moving_average, macd_series,
+            simple_atr_series, wilder_rsi_series,
+        )
+
+        close = [1.101, 1.104, 1.099, 1.108, 1.111, 1.107, 1.115, 1.119,
+                 1.116, 1.123, 1.121, 1.127, 1.130, 1.126, 1.134, 1.139,
+                 1.136, 1.142, 1.145, 1.141, 1.149, 1.153, 1.150]
+        series = pd.Series(close, dtype=float)
+        delta = series.diff()
+        gain = delta.clip(lower=0.0)
+        loss = -delta.clip(upper=0.0)
+        avg_gain = gain.ewm(alpha=1 / 5, adjust=False, min_periods=5).mean()
+        avg_loss = loss.ewm(alpha=1 / 5, adjust=False, min_periods=5).mean()
+        rs = avg_gain / avg_loss.replace(0, float("nan"))
+        expected_rsi = 100.0 - (100.0 / (1.0 + rs))
+        expected_rsi = expected_rsi.where(~(avg_loss.eq(0) & avg_gain.gt(0)), 100.0)
+        expected_rsi = expected_rsi.where(~(avg_loss.eq(0) & avg_gain.eq(0)), 50.0)
+        actual_rsi = wilder_rsi_series(close, period=5)
+        for actual, expected in zip(actual_rsi, expected_rsi.tolist()):
+            if pd.isna(expected):
+                self.assertIsNone(actual)
+            else:
+                self.assertAlmostEqual(actual, expected, places=10)
+
+        high = [value + 0.004 for value in close]
+        low = [value - 0.003 for value in close]
+        previous = series.shift(1)
+        tr = pd.concat([
+            pd.Series(high) - pd.Series(low),
+            (pd.Series(high) - previous).abs(),
+            (pd.Series(low) - previous).abs(),
+        ], axis=1).max(axis=1)
+        actual_tr, actual_atr = simple_atr_series(high, low, close, period=5)
+        expected_atr = tr.rolling(5).mean()
+        for actual, expected in zip(actual_tr, tr.tolist()):
+            self.assertAlmostEqual(actual, expected, places=12)
+        for actual, expected in zip(actual_atr, expected_atr.tolist()):
+            if pd.isna(expected):
+                self.assertIsNone(actual)
+            else:
+                self.assertAlmostEqual(actual, expected, places=12)
+
+        for span in (5, 13, 12, 26, 9):
+            expected = series.ewm(span=span, adjust=False).mean().tolist()
+            actual = exponential_moving_average(close, span)
+            for left, right in zip(actual, expected):
+                self.assertAlmostEqual(left, right, places=12)
+
+        macd = macd_series(close)
+        expected_fast = series.ewm(span=12, adjust=False).mean()
+        expected_slow = series.ewm(span=26, adjust=False).mean()
+        expected_line = expected_fast - expected_slow
+        expected_signal = expected_line.ewm(span=9, adjust=False).mean()
+        expected_hist = expected_line - expected_signal
+        self.assertAlmostEqual(macd["current_histogram"], float(expected_hist.iloc[-1]), places=12)
+
+        window = series.iloc[-20:]
+        expected_mid = float(window.mean())
+        expected_std = float(window.std(ddof=0))
+        bands = bollinger_series(close, period=20, multiplier=2)
+        self.assertAlmostEqual(bands["middle"], expected_mid, places=12)
+        self.assertAlmostEqual(bands["std"], expected_std, places=12)
+
+
 if __name__ == "__main__":
     unittest.main()
