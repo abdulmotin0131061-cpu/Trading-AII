@@ -56,12 +56,10 @@ class PureIndicatorTests(unittest.TestCase):
     def test_ema_cross_reports_source_strength_rules(self):
         from guardian.indicators import ema_cross_series
         result = ema_cross_series([10, 9, 8, 12, 13], fast_span=2, slow_span=3)
-        self.assertIn(result["signal"], {"BUY", "SELL", "HOLD"})
-        self.assertIn(result["strength"], {0.0, 0.65, 1.0})
-        self.assertAlmostEqual(
-            result["current_spread"],
-            result["current_spread"],
-        )
+        self.assertEqual(result["signal"], "BUY")
+        self.assertEqual(result["strength"], 0.65)
+        self.assertGreater(result["current_spread"], 0.0)
+        self.assertGreater(result["previous_spread"], 0.0)
 
     def test_macd_series_returns_all_formula_stages(self):
         from guardian.indicators import macd_series
