@@ -10,7 +10,7 @@ class TraceSafetyTests(unittest.TestCase):
             "connection": "postgresql://guardian:very-secret@db.example/app",
             "header": "Bearer abc.def.ghi",
             "request": "https://api.example/path?apikey=key-secret&other=ok",
-            "nested": {"message": "bot123456:telegram-secret"},
+            "nested": {"message": "bot123456:telegram-secret-value-long-123456789"},
         }
         safe = trace._safe_value(value)
         rendered = repr(safe)
