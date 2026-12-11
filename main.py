@@ -5181,124 +5181,108 @@ def _mark_unavailable(trade_id):
 
 
 
-def complete_trade_and_learn(trade_id, symbol, result, entry_price, indicator_opinions, trace_id=None):
-
+def _guardian_outcome_transaction_trace(trace_id, trade_id, symbol, result,
+                                        trade_side=None, learning_update_count=0,
+                                        status="ok", reason=None):
+    """Record committed outcome state without allowing Guardian to affect trading."""
+    if not (GUARDIAN_OBSERVER_AVAILABLE and trace_id):
+        return
     try:
+        record_stage(
+            trace_id=trace_id, component="outcome.transaction",
+            operation="persist_outcome_and_learning",
+            symbol=symbol, timeframe=TIMEFRAME, status=status,
+            inputs={"trade_id": trade_id, "result": result, "trade_side": trade_side},
+            outputs={"source_transaction_committed": status == "ok",
+                     "learning_update_count": learning_update_count},
+            data_quality={"transaction_boundary": "after_source_db_commit",
+                          "reason": reason},
+        )
+    except Exception:
+        # Guardian trace failure must never alter an already committed trade.
+        pass
 
+
+def complete_trade_and_learn(trade_id, symbol, result, entry_price, indicator_opinions, trace_id=None):
+    learning_updates = []
+    trade_side = None
+    try:
         with db_conn() as conn:
-
             cur = conn.cursor()
-
             cur.execute(
-
                 """
-
                 UPDATE trades
-
                 SET status='COMPLETED', result=%s, entry_price=%s, updated_at=NOW()
-
                 WHERE id=%s AND status='RESULT_PROCESSING'
-
                 RETURNING side
-
                 """,
-
                 (result, entry_price, trade_id),
-
             )
-
             row = cur.fetchone()
-
-
-
             if row is None:
-
                 conn.rollback()
-
                 cur.close()
-
                 return False
 
-
-
             trade_side = row[0]
-
-
-
             if result == "WIN":
-
                 cur.execute("UPDATE trading_stats SET total_trades=total_trades+1, wins=wins+1")
-
             elif result == "LOSS":
-
                 cur.execute("UPDATE trading_stats SET total_trades=total_trades+1, losses=losses+1")
 
-
-
-            if result not in {"WIN", "LOSS"}:
-
-                conn.commit()
-
-                cur.close()
-
-                return True
-
-
-
-            learning_updates = []
-            for name, opinion in (indicator_opinions or {}).items():
-
-                if name not in DEFAULT_WEIGHTS or not isinstance(opinion, dict):
-
-                    continue
-
-
-
-                signal = opinion.get("signal")
-
-                if signal not in {"BUY", "SELL"}:
-
-                    continue
-
-
-
-                correct = signal == trade_side
-
-                delta = 0.03 if ((result == "WIN" and correct) or (result == "LOSS" and not correct)) else -0.03
-
-
-
-                cur.execute(
-                    """
-                    UPDATE indicator_weights
-                    SET accuracy_factor=LEAST(GREATEST(accuracy_factor + %s, 0.50), 1.50)
-                    WHERE symbol=%s AND name=%s
-                    """,
-                    (delta, symbol, name),
-                )
-                learning_updates.append({"indicator": name, "signal": signal,
-                                         "trade_side": trade_side, "correct": correct,
-                                         "accuracy_factor_delta": delta})
-
-
+            if result in {"WIN", "LOSS"}:
+                for name, opinion in (indicator_opinions or {}).items():
+                    if name not in DEFAULT_WEIGHTS or not isinstance(opinion, dict):
+                        continue
+                    signal = opinion.get("signal")
+                    if signal not in {"BUY", "SELL"}:
+                        continue
+                    correct = signal == trade_side
+                    delta = 0.03 if ((result == "WIN" and correct) or
+                                     (result == "LOSS" and not correct)) else -0.03
+                    cur.execute(
+                        """
+                        UPDATE indicator_weights
+                        SET accuracy_factor=LEAST(GREATEST(accuracy_factor + %s, 0.50), 1.50)
+                        WHERE symbol=%s AND name=%s
+                        """,
+                        (delta, symbol, name),
+                    )
+                    learning_updates.append({
+                        "indicator": name, "signal": signal,
+                        "trade_side": trade_side, "correct": correct,
+                        "accuracy_factor_delta": delta,
+                    })
 
             conn.commit()
-            if GUARDIAN_OBSERVER_AVAILABLE and trace_id:
+            cur.close()
+
+        # This audit event is emitted only after the source DB commit succeeded.
+        _guardian_outcome_transaction_trace(
+            trace_id, trade_id, symbol, result, trade_side,
+            learning_update_count=len(learning_updates), status="ok",
+        )
+        if GUARDIAN_OBSERVER_AVAILABLE and trace_id and learning_updates:
+            try:
                 record_stage(
                     trace_id=trace_id, component="learning.indicator_weights",
                     operation="apply_market_specific_accuracy_updates", symbol=symbol,
                     inputs={"trade_id": trade_id, "result": result, "trade_side": trade_side},
                     outputs={"updates": learning_updates, "update_count": len(learning_updates)},
-                    data_quality={"market_scoped_updates": True},
+                    data_quality={"market_scoped_updates": True,
+                                  "source_transaction_committed": True},
                 )
-            cur.close()
-            return True
+            except Exception:
+                pass
+        return True
     except Exception as exc:
-        print(f"Complete/Learn Transaction Error: {exc}")
-
+        _guardian_outcome_transaction_trace(
+            trace_id, trade_id, symbol, result, trade_side,
+            learning_update_count=len(learning_updates), status="error",
+            reason=type(exc).__name__,
+        )
+        print(f"Complete/Learn Transaction Error: {type(exc).__name__}")
         return False
-
-
 
 
 
