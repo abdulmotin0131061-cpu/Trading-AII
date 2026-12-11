@@ -40,21 +40,42 @@ _WRITER_STATS = {
 }
 
 
+def _persist_event_with_retry(payload: dict[str, Any], *, attempts: int = 3) -> bool:
+    """Retry transient Guardian DB failures off the trading thread."""
+    if not 1 <= attempts <= 5:
+        raise ValueError("attempts must be between 1 and 5")
+    from .audit_store import save_trace_event
+    for attempt in range(attempts):
+        try:
+            save_trace_event(payload)
+            return True
+        except Exception:
+            if attempt + 1 >= attempts:
+                logger.exception("Guardian audit write failed after %s attempts; local event log retained",
+                                 attempts)
+                return False
+            time.sleep(min(0.5 * (2 ** attempt), 2.0))
+    return False
+
+
 def _persist_worker() -> None:
-    """Persist events in the background so database latency cannot block signals."""
+    """Persist events in the background with bounded transient retries."""
     while True:
         payload = _AUDIT_QUEUE.get()
         try:
-            from .audit_store import save_trace_event
-            save_trace_event(payload)
-            with _WRITER_STATS_LOCK:
-                _WRITER_STATS["persisted_events"] += 1
-                _WRITER_STATS["last_success_at"] = datetime.now(timezone.utc).isoformat()
+            if _persist_event_with_retry(payload):
+                with _WRITER_STATS_LOCK:
+                    _WRITER_STATS["persisted_events"] += 1
+                    _WRITER_STATS["last_success_at"] = datetime.now(timezone.utc).isoformat()
+            else:
+                with _WRITER_STATS_LOCK:
+                    _WRITER_STATS["persistence_failures"] += 1
+                    _WRITER_STATS["last_error_at"] = datetime.now(timezone.utc).isoformat()
         except Exception:
             with _WRITER_STATS_LOCK:
                 _WRITER_STATS["persistence_failures"] += 1
                 _WRITER_STATS["last_error_at"] = datetime.now(timezone.utc).isoformat()
-            logger.exception("Guardian audit database write failed; local event log retained")
+            logger.exception("Guardian audit writer failed unexpectedly; local event log retained")
         finally:
             _AUDIT_QUEUE.task_done()
 
