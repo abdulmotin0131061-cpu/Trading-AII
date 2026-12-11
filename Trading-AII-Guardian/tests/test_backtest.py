@@ -64,6 +64,26 @@ class WalkForwardTests(unittest.TestCase):
         self.assertEqual(report["status"], "COMPLETED_OUT_OF_SAMPLE_EVALUATION")
         self.assertEqual(report["folds"][0]["train_start"], "2025-12-31T23:00:00+00:00")
 
+    def test_identical_timestamps_are_never_split_across_train_and_test(self):
+        records = [row(i, "WIN" if i % 2 == 0 else "LOSS") for i in range(90)]
+        shared = records[29]["start_time"]
+        records[30]["start_time"] = shared
+        report = run_walk_forward(records, min_train=30, test_window=10, max_folds=3)
+        self.assertEqual(report["status"], "COMPLETED_OUT_OF_SAMPLE_EVALUATION")
+        self.assertTrue(report["leakage_controls"]["identical_timestamps_kept_in_same_fold"])
+        for fold in report["folds"]:
+            self.assertLess(fold["train_end"], fold["test_start"])
+
+    def test_invalid_hyperparameters_are_rejected_even_for_small_dataset(self):
+        with self.assertRaises(ValueError):
+            run_walk_forward([row(0, "WIN")], min_train=5)
+        with self.assertRaises(ValueError):
+            run_walk_forward([row(i, "WIN" if i % 2 else "LOSS") for i in range(60)],
+                             min_train=30, learning_rate=0)
+        with self.assertRaises(ValueError):
+            run_walk_forward([row(i, "WIN" if i % 2 else "LOSS") for i in range(60)],
+                             min_train=30, l2=-0.1)
+
     def test_training_only_class_diversity_is_required(self):
         records = [row(i, "WIN") for i in range(80)]
         report = run_walk_forward(records, min_train=30, test_window=10, max_folds=2)
