@@ -1,6 +1,7 @@
 import unittest
+from unittest.mock import MagicMock, patch
 
-from guardian.paper import build_paper_observation
+from guardian.paper import build_paper_observation, paper_summary, sync_paper_ledger
 
 
 class PaperObservationTests(unittest.TestCase):
@@ -70,6 +71,31 @@ class PaperObservationTests(unittest.TestCase):
     def test_missing_symbol_or_timeframe_is_rejected(self):
         self.decision["symbol"] = ""
         self.assertIsNone(build_paper_observation(self.decision, self.outcome))
+
+    @patch("guardian.paper._connect")
+    def test_duplicate_mismatch_does_not_increment_new_mismatch_count(self, connect):
+        connection = MagicMock()
+        connection.__enter__.return_value = connection
+        connection.execute.return_value.fetchone.return_value = None
+        connect.return_value = connection
+        self.outcome["outputs"]["result"] = "LOSS"
+        result = sync_paper_ledger([self.decision, self.outcome])
+        self.assertEqual(result["inserted"], 0)
+        self.assertEqual(result["mismatches"], 0)
+
+    @patch("guardian.paper._connect")
+    def test_summary_query_only_averages_integrity_matched_results(self, connect):
+        connection = MagicMock()
+        connection.__enter__.return_value = connection
+        connection.execute.return_value.fetchone.return_value = (4, 3, 2, 1, 0, 0.25, 1)
+        connect.return_value = connection
+        report = paper_summary(30)
+        query = connection.execute.call_args.args[0]
+        self.assertIn("AVG(gross_return_percent) FILTER (WHERE result_integrity='MATCH')", query)
+        self.assertEqual(report["total"], 4)
+        self.assertEqual(report["matched_total"], 3)
+        self.assertEqual(report["wins"], 2)
+        self.assertEqual(report["result_price_mismatches"], 1)
 
 
 if __name__ == "__main__":
