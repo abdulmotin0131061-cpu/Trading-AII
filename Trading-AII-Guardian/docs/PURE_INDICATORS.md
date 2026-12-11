@@ -12,3 +12,6 @@ The same module also includes the source's EMA5/EMA13 crossover and MACD formula
 
 
 The module now also includes `wilder_adx_components` (source Wilder directional-movement smoothing and minimum-history gate), `bollinger_series` (20-row population standard deviation and source decision rules), and `vwap_series` (typical-price volume weighting, with source-compatible invalid-volume-to-zero handling and negative-volume retention). These are still offline-only primitives; full equivalence requires fixture comparisons and no live routing has changed.
+
+
+The test suite now compares RSI, ATR, EMA, MACD and Bollinger intermediate values against independent pandas reference calculations on a deterministic candle vector. This improves formula parity confidence but is not a test against live broker data or every production branch.
