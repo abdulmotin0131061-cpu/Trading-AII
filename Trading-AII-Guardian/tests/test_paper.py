@@ -1,0 +1,61 @@
+import unittest
+
+from guardian.paper import build_paper_observation
+
+
+class PaperObservationTests(unittest.TestCase):
+    def setUp(self):
+        self.decision = {
+            "trace_id": "trace-1", "component": "decision.final",
+            "symbol": "EUR/USD", "timeframe": "1min",
+            "decision": {"final_decision": "BUY"},
+            "outputs": {"final": {"combined_confidence": 72.5}},
+        }
+        self.outcome = {
+            "trace_id": "trace-1", "component": "outcome.verification",
+            "symbol": "EUR/USD", "timeframe": "1min",
+            "occurred_at": "2026-12-11T08:00:00+00:00",
+            "inputs": {"side": "BUY", "timeframe": "1min",
+                       "entry_price": 1.1000, "exit_price": 1.1011},
+            "outputs": {"result": "WIN"},
+            "data_quality": {"source_trade_commit_succeeded": True},
+        }
+
+    def test_builds_virtual_buy_observation_and_gross_return(self):
+        item = build_paper_observation(self.decision, self.outcome)
+        self.assertEqual(item["result"], "WIN")
+        self.assertEqual(item["result_integrity"], "MATCH")
+        self.assertAlmostEqual(item["gross_return_percent"], 0.1, places=5)
+        self.assertEqual(item["source"], "committed_source_outcome_twelve_data")
+
+    def test_sell_return_is_direction_adjusted(self):
+        self.decision["decision"]["final_decision"] = "SELL"
+        self.outcome["inputs"].update({"side": "SELL", "entry_price": 1.1, "exit_price": 1.089})
+        self.outcome["outputs"]["result"] = "WIN"
+        item = build_paper_observation(self.decision, self.outcome)
+        self.assertAlmostEqual(item["gross_return_percent"], 1.0, places=5)
+
+    def test_mismatched_source_result_is_flagged_not_hidden(self):
+        self.outcome["outputs"]["result"] = "LOSS"
+        item = build_paper_observation(self.decision, self.outcome)
+        self.assertEqual(item["result_integrity"], "RESULT_PRICE_MISMATCH")
+
+    def test_uncommitted_source_outcome_is_not_counted(self):
+        self.outcome["data_quality"]["source_trade_commit_succeeded"] = False
+        self.assertIsNone(build_paper_observation(self.decision, self.outcome))
+
+    def test_unmatched_trace_is_not_counted(self):
+        self.outcome["trace_id"] = "another-trace"
+        self.assertIsNone(build_paper_observation(self.decision, self.outcome))
+
+    def test_no_trade_decision_is_not_counted(self):
+        self.decision["decision"]["final_decision"] = "NO_TRADE"
+        self.assertIsNone(build_paper_observation(self.decision, self.outcome))
+
+    def test_invalid_or_non_positive_prices_are_rejected(self):
+        self.outcome["inputs"]["entry_price"] = 0
+        self.assertIsNone(build_paper_observation(self.decision, self.outcome))
+
+
+if __name__ == "__main__":
+    unittest.main()
