@@ -196,6 +196,7 @@ def paper_summary(days: int = 30) -> dict[str, Any]:
                WHERE occurred_at >= NOW() - (%s * INTERVAL '1 day')""",
             (days,),
         ).fetchone()
+        total, matched_total, wins, losses, draws, avg_return, mismatches = row
         segment_rows = conn.execute(
             """SELECT symbol, timeframe, COUNT(*),
                       COUNT(*) FILTER (WHERE result='WIN'),
