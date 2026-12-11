@@ -60,6 +60,24 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(report["market_condition_leaders"]["best"], "TRENDING")
         self.assertEqual(report["market_condition_leaders"]["worst"], "RANGING")
 
+    def test_wilson_interval_reports_uncertainty_for_small_samples(self):
+        small = analyze_verified_outcomes([event("WIN"), event("WIN"), event("LOSS")])
+        interval = small["win_rate_wilson_95_ci_percent"]
+        self.assertEqual(small["win_rate_percent"], 66.67)
+        self.assertIsNotNone(interval)
+        self.assertLess(interval[0], small["win_rate_percent"])
+        self.assertGreater(interval[1], small["win_rate_percent"])
+        self.assertEqual(small["confidence_interval_method"].split(";")[0],
+                         "Wilson score interval, two-sided 95%")
+
+    def test_wilson_interval_handles_perfect_and_zero_win_samples(self):
+        perfect = analyze_verified_outcomes([event("WIN") for _ in range(5)])
+        zero = analyze_verified_outcomes([event("LOSS") for _ in range(5)])
+        self.assertLess(perfect["win_rate_wilson_95_ci_percent"][0], 100)
+        self.assertEqual(perfect["win_rate_wilson_95_ci_percent"][1], 100)
+        self.assertEqual(zero["win_rate_wilson_95_ci_percent"][0], 0)
+        self.assertGreater(zero["win_rate_wilson_95_ci_percent"][1], 0)
+
     def test_streak_order_normalizes_mixed_timezone_offsets(self):
         report = analyze_verified_outcomes([
             event("WIN", when="2026-01-01T01:00:00+02:00"),
