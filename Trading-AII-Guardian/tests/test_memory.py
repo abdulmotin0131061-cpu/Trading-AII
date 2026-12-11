@@ -32,8 +32,7 @@ class MemoryTests(unittest.TestCase):
                 metadata={"component": "data.api", "api_key": "never-store"},
             )
         self.assertTrue(saved)
-        args = conn.execute.call_args.args[1]
-        self.assertNotIn("api_key", str(args[-1]))
+        self.assertNotIn("api_key", str(conn.execute.call_args.args[1][-1]))
 
     def test_rejects_unknown_event_kind(self):
         with self.assertRaises(ValueError):
@@ -44,12 +43,12 @@ class MemoryTests(unittest.TestCase):
 
     def test_issue_observation_is_recorded_with_deterministic_key(self):
         evidence = {"latest_event_at": "2026-12-11T00:00:00+00:00"}
-        with patch("guardian.issue_tracker.upsert_issue"), \\
-             patch("guardian.issue_tracker.record_memory_event") as save:
-            issue_id = record_issue(
-                component="indicator.rsi", symptom="invalid output",
-                title="RSI invalid", severity="warning", evidence=evidence,
-            )
+        with patch("guardian.issue_tracker.upsert_issue"):
+            with patch("guardian.issue_tracker.record_memory_event") as save:
+                issue_id = record_issue(
+                    component="indicator.rsi", symptom="invalid output",
+                    title="RSI invalid", severity="warning", evidence=evidence,
+                )
         self.assertTrue(issue_id.startswith("guardian-"))
         self.assertEqual(save.call_args.kwargs["event_kind"], "issue_observed")
         self.assertIn("2026-12-11T00:00:00", save.call_args.kwargs["event_key"])
