@@ -62,6 +62,34 @@ class BackupTests(unittest.TestCase):
             self.assertTrue(recent.exists())
             self.assertFalse(old.exists())
 
+
+    def test_create_backup_uses_guardian_database_and_writes_manifest(self):
+        from datetime import datetime, timezone
+        with tempfile.TemporaryDirectory() as folder:
+            def fake_run(command, *, env=None):
+                if command[0] == "pg_dump":
+                    Path(command[command.index("--file") + 1]).write_bytes(b"postgres custom archive")
+                    return type("Result", (), {"stdout": ""})()
+                return type("Result", (), {"stdout": "TABLE DATA public guardian_trace_events"})()
+            with patch.object(backup, "_backup_dir", return_value=Path(folder)), \\
+                 patch.object(backup, "_pg_environment", return_value={"PGDATABASE": "guardian_db"}), \\
+                 patch.object(backup.shutil, "which", return_value="/usr/bin/tool"), \\
+                 patch.object(backup, "_run", side_effect=fake_run) as run:
+                manifest = backup.create_backup(
+                    now=datetime.fromisoformat("2026-12-11T10:00:00+00:00")
+                )
+            archive = Path(folder) / manifest["file"]
+            self.assertTrue(archive.exists())
+            self.assertTrue(archive.with_suffix(".json").exists())
+            self.assertEqual(manifest["database_role"], "guardian_only")
+            self.assertNotIn("postgres://", repr(run.call_args_list))
+
+    def test_create_backup_rejects_naive_timestamp(self):
+        from datetime import datetime
+        with patch.object(backup.shutil, "which", return_value="/usr/bin/tool"):
+            with self.assertRaisesRegex(ValueError, "timezone-aware"):
+                backup.create_backup(now=datetime(2026, 12, 11))
+
     def test_retention_bounds(self):
         with self.assertRaises(ValueError):
             backup.prune_backups(retention_days=0)
