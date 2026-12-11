@@ -18,9 +18,9 @@ Implemented on the feature branch:
 - A low-dependency bridge that emits correlated trace events from the source bot.
 - Local structured logs plus a bounded background database-writer queue.
 - Redaction of common secret fields and API query credentials.
-- Issue fingerprinting, persistent issue status, and notification cooldowns.
+- Issue fingerprinting, persistent issue status, and notification cooldowns.\n- Append-only Guardian audit memory with idempotent issue-occurrence history, exact-fingerprint recurrence lookup, allow-listed metadata, and private Telegram `/memory guardian-<24hex>` inspection. Historical similarity is context only, never proof of a repeated root cause.
 - Optional Telegram issue alerts and Asia/Dhaka daily reports, persisted in Guardian PostgreSQL.
-- Private Telegram issue/proposal/mode controls: /issues, /ack, /ignore, /fixed (user-reported only), /reopen, /proposals, /approve-test, /reject-proposal, /mode, /health, /brain, /purpose and /validate; only the configured chat can issue commands.
+- Private Telegram issue/proposal/mode controls: /issues, /memory, /ack, /ignore, /fixed (user-reported only), /reopen, /proposals, /approve-test, /reject-proposal, /mode, /health, /brain, /purpose and /validate; only the configured chat can issue commands.
 - Three persistent operating modes: Observer (default, monitoring and alerts only), Investigator (evidence-linked analysis), and Improvement (investigation plus saved proposals). No mode can change live code, strategy or execute trades.
 - Evidence-linked root-cause hypotheses and persisted improvement proposals with explicit test plans; user approval only authorizes isolated testing, not live release.
 - Acknowledged/ignored non-critical issues are suppressed; critical issues may be escalated again with an explanation.
