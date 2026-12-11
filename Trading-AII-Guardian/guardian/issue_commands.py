@@ -325,12 +325,12 @@ def _reply_for_command(text: str) -> str | None:
         status = "approved_for_testing" if command == "/approve-test" else "rejected"
         try:
             update_improvement_proposal_status(proposal_id, status, parts[2] if len(parts) > 2 else None)
-        _record_memory_safely(
-            str(proposal.get("issue_id", "guardian-unknown")),
-            "proposal_decision",
-            f"proposal-decision:{proposal_id}:{status}:{datetime.now(timezone.utc).isoformat()}",
-            {"proposal_id": proposal_id, "decision": status, "status": status},
-        )
+            _record_memory_safely(
+                str(proposal.get("issue_id", "guardian-unknown")),
+                "proposal_decision",
+                f"proposal-decision:{proposal_id}:{status}:{datetime.now(timezone.utc).isoformat()}",
+                {"proposal_id": proposal_id, "decision": status, "status": status},
+            )
         except ValueError as exc:
             return f"এই Proposal transition অনুমোদিত নয়: {exc}"
         if status == "approved_for_testing":
