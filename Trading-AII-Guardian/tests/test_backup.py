@@ -20,6 +20,7 @@ class BackupTests(unittest.TestCase):
                 "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
                 "created_at": "2026-01-01T00:00:00+00:00",
                 "database_role": "guardian_only",
+                "verification": "pg_restore_list_passed",
             }
             archive.with_suffix(".json").write_text(json.dumps(manifest))
             with patch.object(backup.shutil, "which", return_value="/usr/bin/pg_restore"), \
@@ -40,6 +41,7 @@ class BackupTests(unittest.TestCase):
                 "created_at": "2026-01-01T00:00:00+00:00",
             }
             manifest["database_role"] = "guardian_only"
+            manifest["verification"] = "pg_restore_list_passed"
             archive.with_suffix(".json").write_text(json.dumps(manifest))
             archive.write_bytes(b"tampered")
             with self.assertRaisesRegex(ValueError, "size mismatch|SHA-256 mismatch"):
@@ -92,6 +94,43 @@ class BackupTests(unittest.TestCase):
         with patch.object(backup.shutil, "which", return_value="/usr/bin/tool"):
             with self.assertRaisesRegex(ValueError, "timezone-aware"):
                 backup.create_backup(now=datetime(2026, 12, 11))
+
+
+    def test_verify_rejects_naive_manifest_timestamp_and_malformed_digest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Path(folder) / "guardian-test.dump"
+            archive.write_bytes(b"archive")
+            manifest = {
+                "format_version": backup.FORMAT_VERSION,
+                "file": archive.name,
+                "size_bytes": archive.stat().st_size,
+                "sha256": hashlib.sha256(b"archive").hexdigest(),
+                "created_at": "2026-01-01T00:00:00",
+                "database_role": "guardian_only",
+                "verification": "pg_restore_list_passed",
+            }
+            manifest_path = archive.with_suffix(".json")
+            manifest_path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "timezone-aware"):
+                backup.verify_backup(archive)
+            manifest["created_at"] = "2026-01-01T00:00:00+00:00"
+            manifest["sha256"] = "bad"
+            manifest_path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "SHA-256 is malformed"):
+                backup.verify_backup(archive)
+
+    def test_verify_rejects_symbolic_link_archive(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            target = root / "real.dump"
+            target.write_bytes(b"archive")
+            link = root / "guardian-link.dump"
+            try:
+                link.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("symbolic links are unavailable")
+            with self.assertRaisesRegex(ValueError, "symbolic links"):
+                backup.verify_backup(link)
 
     def test_retention_bounds(self):
         with self.assertRaises(ValueError):
