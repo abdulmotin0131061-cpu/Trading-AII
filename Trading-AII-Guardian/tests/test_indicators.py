@@ -20,7 +20,7 @@ class PureIndicatorTests(unittest.TestCase):
     def test_rsi_mixed_series_has_expected_wilder_ewm(self):
         values = wilder_rsi_series([10, 11, 10, 12], period=2)
         self.assertAlmostEqual(values[2], 50.0)
-        self.assertAlmostEqual(values[3], 80.0)
+        self.assertAlmostEqual(values[3], 83.33333333333333)
 
     def test_rsi_rejects_invalid_period_and_nonfinite_input(self):
         for period in (0, -1, True, 1.5):
