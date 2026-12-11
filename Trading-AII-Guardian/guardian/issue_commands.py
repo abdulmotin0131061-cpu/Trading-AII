@@ -133,6 +133,22 @@ def _reply_for_command(text: str) -> str | None:
                 "TRADING_AII_READONLY_DATABASE_URL এবং Guardian database configuration যাচাই করুন।"
             )
         metrics = report.get("pooled_out_of_sample_metrics") or {}
+        _record_memory_safely(
+            str(proposal.get("issue_id", "guardian-unknown")),
+            "validation_result",
+            f"validation:{proposal_id}:completed:{datetime.now(timezone.utc).isoformat()}",
+            {
+                "proposal_id": proposal_id,
+                "validation_status": "completed_for_human_review",
+                "market_symbol": symbol, "market_side": side, "timeframe": timeframe,
+                "sample_count": report.get("usable_samples", 0),
+                "fold_count": report.get("fold_count", 0),
+                "accuracy_percent": metrics.get("accuracy_percent"),
+                "majority_baseline_accuracy_percent": metrics.get("majority_baseline_accuracy_percent"),
+                "brier_score": metrics.get("brier_score"),
+                "log_loss": metrics.get("log_loss"),
+            },
+        )
         return (
             f"Walk-forward validation: {report.get('status')}\n"
             f"Market: {report.get('symbol')} | {report.get('side')} | {report.get('timeframe')}\n"
@@ -295,6 +311,16 @@ def _reply_for_command(text: str) -> str | None:
                 )
             except Exception:
                 pass
+            _record_memory_safely(
+                str(proposal.get("issue_id", "guardian-unknown")),
+                "validation_result",
+                f"validation:{proposal_id}:failed:{datetime.now(timezone.utc).isoformat()}",
+                {
+                    "proposal_id": proposal_id, "validation_status": "failed",
+                    "market_symbol": symbol, "market_side": side, "timeframe": timeframe,
+                    "note_code": type(exc).__name__,
+                },
+            )
             return (
                 "অনুমোদিত read-only validation সম্পন্ন হয়নি। "
                 f"কারণ: {type(exc).__name__}. Proposal failed হিসেবে চিহ্নিত হয়েছে; "
