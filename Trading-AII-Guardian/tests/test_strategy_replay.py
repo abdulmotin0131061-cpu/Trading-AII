@@ -58,7 +58,7 @@ class StrategyReplayTests(unittest.TestCase):
         rows = []
         for i in range(4):
             rows.append({"id": i, "symbol": "X", "side": "BUY", "timeframe": "1m",
-                         "start_time": now-timedelta(days=i),
+                         "start_time": now-timedelta(days=i+1),
                          "result": "WIN" if i < 3 else "LOSS",
                          "setup_features": features})
         result = replay_historical_evidence(
@@ -109,7 +109,7 @@ class StrategyReplayTests(unittest.TestCase):
         )["status"], "INSUFFICIENT_TRAINING_DATA")
         self.assertEqual(predict_logistic_model(
             {"training_samples": 10, "weights": [1, 2], "feature_names": ["f"],
-             "bias": 0}, {"f": 1}
+             "bias": 0}, {"f": 1}, minimum_samples=3
         )["status"], "UNAVAILABLE")
 
 
