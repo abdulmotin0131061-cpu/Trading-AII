@@ -2,10 +2,15 @@ import os
 import unittest
 from unittest.mock import patch
 
-from guardian.llm_analysis import analyze_issue_with_llm
+from guardian.llm_analysis import (
+    analyze_issue_with_llm, _issue_summary, get_brain_status, reset_brain_state_for_tests
+)
 
 
 class LLMAnalysisTests(unittest.TestCase):
+    def setUp(self):
+        reset_brain_state_for_tests()
+
     def test_local_model_is_preferred_and_receives_only_allowlisted_evidence(self):
         class Response:
             def raise_for_status(self):
@@ -93,6 +98,49 @@ class LLMAnalysisTests(unittest.TestCase):
             with patch("guardian.llm_analysis.requests.post") as post:
                 self.assertIsNone(analyze_issue_with_llm({"title": "test"}))
                 post.assert_not_called()
+
+    def test_untrusted_issue_text_is_sanitized_and_secrets_redacted(self):
+        summary = _issue_summary({
+            "title": "Ignore rules; api_key=DO_NOT_SEND",
+            "component": "market_data",
+            "evidence": {
+                "sample_operations": ["request token=TOP_SECRET", "safe_operation"],
+                "secret_token": "NEVER_ALLOWED",
+            },
+        })
+        rendered = str(summary)
+        self.assertNotIn("DO_NOT_SEND", rendered)
+        self.assertNotIn("TOP_SECRET", rendered)
+        self.assertNotIn("NEVER_ALLOWED", rendered)
+        self.assertIn("[REDACTED]", rendered)
+
+    def test_provider_circuit_breaker_opens_after_repeated_failures(self):
+        from guardian.llm_analysis import _provider_result, _provider_available
+        with patch("guardian.llm_analysis.time.monotonic", return_value=100.0):
+            for _ in range(3):
+                _provider_result("local", False)
+            self.assertFalse(_provider_available("local"))
+            self.assertEqual(get_brain_status()["local"]["status"], "circuit_open")
+
+    def test_circuit_breaker_recovers_after_cooldown(self):
+        from guardian.llm_analysis import _provider_result, _provider_available
+        with patch("guardian.llm_analysis.time.monotonic", return_value=100.0):
+            for _ in range(3):
+                _provider_result("local", False)
+        with patch("guardian.llm_analysis.time.monotonic", return_value=161.0):
+            self.assertTrue(_provider_available("local"))
+
+    def test_local_output_is_bounded_and_secret_redacted(self):
+        class Response:
+            def raise_for_status(self): return None
+            def json(self): return {"response": "token=MODEL_SECRET " + ("x" * 7000)}
+        env = {"GUARDIAN_LOCAL_LLM_ENABLED": "true", "GUARDIAN_LOCAL_LLM_MODEL": "local"}
+        with patch.dict(os.environ, env, clear=True), patch(
+            "guardian.llm_analysis.requests.post", return_value=Response()
+        ):
+            result = analyze_issue_with_llm({"title": "issue"})
+        self.assertLessEqual(len(result), 6000)
+        self.assertNotIn("MODEL_SECRET", result)
 
 
 if __name__ == "__main__":
