@@ -333,3 +333,8 @@ mark monetary expectancy/profit factor/drawdown unavailable unless actual
 net P&L is present. The calculator is for controlled offline/paper analysis;
 it does not simulate broker fills or execute orders. See
 `docs/PAYOUT_AWARE_ECONOMICS.md`.
+
+
+## Pure indicator replay primitives
+
+`guardian/indicators.py` now contains isolated Wilder RSI and simple ATR series calculations with explicit warm-up, edge-case, OHLC validation and unit tests. These are independent replay helpers; the live `main.py` calculations have not been replaced or redirected. Source parity still requires sanitized candle-fixture golden tests and branch-by-branch comparison. See `docs/PURE_INDICATORS.md`.
