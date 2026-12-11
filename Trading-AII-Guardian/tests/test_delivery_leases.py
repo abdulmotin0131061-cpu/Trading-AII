@@ -55,6 +55,14 @@ class DeliveryLeaseSourceTests(unittest.TestCase):
                        "entry_delivery_attempts", "result_delivery_attempts"):
             self.assertIn("ADD COLUMN IF NOT EXISTS " + column, self.source)
 
+    def test_ambiguous_telegram_outcome_keeps_lease_without_immediate_retry(self):
+        body = self.functions["deliver_trade_message"]
+        self.assertIn("if accepted is None", body)
+        self.assertLess(body.index("if accepted is None"),
+                        body.index("release_message_delivery"))
+        sender = self.functions["send_telegram_msg"] if "send_telegram_msg" in self.functions else ""
+        self.assertIn("return None", sender)
+
 
 if __name__ == "__main__":
     unittest.main()
