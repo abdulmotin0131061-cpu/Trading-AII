@@ -18,6 +18,8 @@ CREATE INDEX IF NOT EXISTS idx_guardian_trace_trace_id ON guardian_trace_events(
 CREATE INDEX IF NOT EXISTS idx_guardian_trace_occurred_at ON guardian_trace_events(occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_guardian_trace_symbol_time ON guardian_trace_events(symbol, occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_guardian_trace_component ON guardian_trace_events(component, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_guardian_trace_pending_outcomes
+    ON guardian_trace_events(component, occurred_at ASC, trace_id);
 
 CREATE TABLE IF NOT EXISTS guardian_issues (
     issue_id TEXT PRIMARY KEY,
@@ -159,6 +161,8 @@ CREATE TABLE IF NOT EXISTS guardian_paper_observations (
 );
 CREATE INDEX IF NOT EXISTS idx_guardian_paper_observations_time
     ON guardian_paper_observations(occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_guardian_paper_observations_integrity_time
+    ON guardian_paper_observations(result_integrity, occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_guardian_paper_observations_market
     ON guardian_paper_observations(symbol, timeframe, occurred_at DESC);
 
