@@ -105,6 +105,7 @@ hidden intermediate calculations after the fact.
 - `guardian/root_cause.py`: trace-linked, evidence-only root-cause hypotheses.
 - `guardian/improvement_advisor.py`: evidence-gated improvement proposal plans; no automatic patch or live edit.
 - `guardian/backtest.py`: isolated chronological expanding-window ML walk-forward evaluator.
+- `guardian/full_strategy_backtest.py`: approval-gated chronological end-to-end Guardian pipeline backtest with independently supplied forward prices, coverage and outcome metrics; optional payout-aware economics require explicit terms for every signal. Offline only; not exact original `main.py` or broker settlement parity.
 - `guardian/paper.py`: read-only virtual outcome ledger; pairs final decision traces with committed Twelve Data outcome traces, computes gross directional price movement and flags source-result/price mismatches. It never sends orders.
 - `docs/`: trace contract and source-bot environment template.
 - `DEPLOYMENT.md`: generic worker deployment requirements.
