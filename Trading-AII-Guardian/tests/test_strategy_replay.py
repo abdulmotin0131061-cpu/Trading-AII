@@ -130,7 +130,7 @@ class StrategyReplayTests(unittest.TestCase):
         self.assertAlmostEqual(result["raw_features"]["volume_ratio_norm"], 159 / 149.5)
         self.assertAlmostEqual(result["features"]["directional_confidence_norm"], 0.72)
         self.assertAlmostEqual(result["intermediates"]["atr_percent"], 1.5 / close[-1] * 100)
-        self.assertIn("ATR is consumed", result["parity_note"])
+        self.assertIn("source rolling true-range", result["parity_note"])
 
     def test_source_setup_feature_builder_rejects_invalid_candle_series(self):
         from guardian.strategy_replay import build_setup_features_from_snapshot
