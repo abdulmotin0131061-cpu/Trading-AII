@@ -170,6 +170,17 @@ def indicator_new(values):
             self.assertIn(required, function_source)
 
 
+    def test_bollinger_trace_includes_previous_price_and_formula_inputs(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        node = next(item for item in ast.walk(tree)
+                    if isinstance(item, ast.FunctionDef) and item.name == "indicator_bollinger")
+        function_source = ast.get_source_segment(source, node)
+        for required in ("previous_close", "price_change", "position_formula",
+                         "middle_missing_count", "std_missing_count"):
+            self.assertIn(required, function_source)
+
     def test_trend_atr_regime_and_feature_normalization_emit_formula_evidence(self):
         source_path = Path(__file__).resolve().parents[2] / "main.py"
         source = source_path.read_text(encoding="utf-8")
