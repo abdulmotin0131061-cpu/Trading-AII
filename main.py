@@ -5417,11 +5417,10 @@ def retry_unsent_messages():
 
 def mark_message_sent(trade_id, message_type):
 
-    column = "msg_sent" if message_type == "entry" else "result_sent"
-
-    if column not in {"msg_sent", "result_sent"}:
-
+    if message_type not in {"entry", "result"}:
         return False
+
+    column = "msg_sent" if message_type == "entry" else "result_sent"
 
 
 
