@@ -14,7 +14,7 @@ from .audit_store import (
 from .notifications import configured_chat_id, poll_telegram_updates, send_telegram
 from .health import check_health
 from .backtest import run_source_walk_forward
-from .llm_analysis import get_brain_status
+from .llm_analysis import get_brain_status\nfrom .memory import recent_memory
 
 ISSUE_ID = re.compile(r"^guardian-[0-9a-f]{24}$")
 PROPOSAL_ID = re.compile(r"^guardian-proposal-[0-9a-f]{12}$")
@@ -43,6 +43,28 @@ def _reply_for_command(text: str) -> str | None:
             "/validate SYMBOL BUY|SELL TIMEFRAME — read-only ML walk-forward evaluation\n"
             "/trace TRACE_ID [page] — inspect calculation events for a signal"
         )
+    if command == "/memory":
+        if len(parts) < 2 or not ISSUE_ID.fullmatch(parts[1]):
+            return "ব্যবহার: /memory guardian-<24hex>"
+        try:
+            history = recent_memory(parts[1], limit=20)
+        except Exception as exc:
+            return f"Audit memory পড়া যায়নি ({type(exc).__name__})। Guardian database health পরীক্ষা করুন।"
+        if not history:
+            return "এই issue-এর জন্য এখনো কোনো audit memory নেই।"
+        lines = [f"Guardian Audit Memory: {parts[1]}"]
+        for item in history:
+            meta = item.get("metadata") or {}
+            stamp = item.get("created_at")
+            if hasattr(stamp, "isoformat"):
+                stamp = stamp.isoformat()
+            lines.append(
+                f"- {stamp} | {item.get('event_kind')} | "
+                f"{meta.get('component', 'n/a')} | {meta.get('severity', 'n/a')} | "
+                f"{meta.get('status', 'n/a')}"
+            )
+        lines.append("পুরোনো একই fingerprint-এর ঘটনা একই root cause প্রমাণ করে না; প্রতিবার নতুন evidence যাচাই করতে হবে।")
+        return "\\n".join(lines)
     if command == "/trace":
         if len(parts) < 2 or not TRACE_ID.fullmatch(parts[1]):
             return "ব্যবহার: /trace <UUID> [page] — signal message-এর Guardian Trace ID দিন।"
