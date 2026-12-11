@@ -352,7 +352,7 @@ def _reply_for_command(text: str) -> str | None:
                 "কোনো live code/strategy পরিবর্তন হয়নি।"
             )
         metrics = report.get("pooled_out_of_sample_metrics") or {}
-        if report.get("reproducible") is not True:
+        if report.get("sandbox_status") != "REPRODUCIBLE_FOR_HUMAN_REVIEW":
             try:
                 update_improvement_proposal_status(
                     proposal_id, "failed",
@@ -393,7 +393,7 @@ def _reply_for_command(text: str) -> str | None:
             f"Sandbox: {report.get('sandbox_status', 'unknown')} | Reproducible: {report.get('reproducible')}\n"
             f"Source commit: {(report.get('source_version') or {}).get('commit_sha', 'Unavailable')}\n"
             f"Dataset SHA-256: {str(report.get('dataset_sha256', 'Unavailable'))[:16]}...\n"
-            f"Proposal remains in {'testing for human review' if report.get('reproducible') else 'failed; progression blocked'}. "
+            f"Proposal remains in {'testing for human review' if report.get('sandbox_status') == 'REPRODUCIBLE_FOR_HUMAN_REVIEW' else 'failed; progression blocked'}. "
             f"Validation report: {report.get('persistence_status', 'not persisted')}.\n"
             "এটি existing ML feature/outcome mapping-এর read-only reproducibility পরীক্ষা; proposed patch execute করে না, "
             "full strategy backtest নয় এবং live code/strategy release অনুমোদন করে না।"
