@@ -19,6 +19,26 @@ class TraceSafetyTests(unittest.TestCase):
         self.assertIn("[REDACTED]", rendered)
         self.assertIn("other=ok", rendered)
 
+    def test_redacts_oauth_and_signed_url_query_secrets(self):
+        value = (
+            "https://api.example/data?access_token=oauth-secret"
+            "&client_secret=client-secret&signature=signed-secret&keep=visible"
+        )
+        safe = trace._safe_value(value)
+        for secret in ("oauth-secret", "client-secret", "signed-secret"):
+            self.assertNotIn(secret, safe)
+        self.assertIn("keep=visible", safe)
+
+    def test_redacts_nested_cookie_and_private_key_fields(self):
+        safe = trace._safe_value({
+            "cookie": "session=private-cookie",
+            "private_key": "private-material",
+            "message": "safe",
+        })
+        self.assertEqual(safe["cookie"], "[REDACTED]")
+        self.assertEqual(safe["private_key"], "[REDACTED]")
+        self.assertEqual(safe["message"], "safe")
+
     def test_redacts_url_credentials_for_non_postgres_schemes(self):
         safe = trace._safe_value("https://alice:password123@example.org/private")
         self.assertNotIn("password123", safe)
