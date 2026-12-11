@@ -199,6 +199,33 @@ def indicator_new(values):
         for required in ("was_clamped", "pre_clamp_value", "safe_numeric_fallback_used"):
             self.assertIn(required, by_name["_normalise_feature"])
 
+
+    def test_ml_training_requires_persisted_model_before_reporting_trained(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        node = next(item for item in ast.walk(tree)
+                    if isinstance(item, ast.FunctionDef) and item.name == "_train_ml_model")
+        function_source = ast.get_source_segment(source, node)
+        self.assertIn("training_class_diversity_gate", function_source)
+        self.assertIn("trained_model_persistence_result", function_source)
+        self.assertIn('"TRAINED_NOT_PERSISTED"', function_source)
+        self.assertIn("if not persisted", function_source)
+        self.assertIn('"persisted": True', function_source)
+
+    def test_ml_prediction_unavailable_gates_and_errors_are_traced(self):
+        source_path = Path(__file__).resolve().parents[2] / "main.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        node = next(item for item in ast.walk(tree)
+                    if isinstance(item, ast.FunctionDef) and item.name == "ml_predict")
+        function_source = ast.get_source_segment(source, node)
+        for required in ("ml_enabled_gate", "model_availability_gate",
+                         "minimum_model_training_samples_gate",
+                         "model_weight_json_validation",
+                         "prediction_vector_or_formula_failure"):
+            self.assertIn(required, function_source)
+
     def test_market_data_request_helpers_have_explicit_formula_evidence(self):
         source = """
 def get_market_data(symbol, api_key, outputsize=100):
