@@ -73,3 +73,18 @@ in a separate service/process and shares the Guardian database and Telegram
 delivery path. If the Guardian database or Telegram network is unavailable,
 the watchdog cannot reliably send an alert; configure an external uptime
 monitor for those independent failure domains.
+
+
+## Read-only paper outcome ledger
+
+The main worker syncs trace-correlated source decisions and committed
+`outcome.verification` events into the Guardian-owned
+`guardian_paper_observations` table every five minutes. The ledger is
+idempotent by trace ID and performs no writes to the source trading database.
+Run the updated Guardian schema before enabling it. Use the private Telegram
+command `/paper [days]` to inspect the summary.
+
+This is a virtual, read-only outcome ledger, not a broker paper-trading account.
+It excludes spread, fees, slippage, latency and broker/platform settlement
+rules; it uses the source bot's Twelve Data expiry-open comparison. It does not
+validate an alternative strategy or prove profitability.
