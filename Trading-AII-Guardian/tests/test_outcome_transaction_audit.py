@@ -15,11 +15,17 @@ class OutcomeTransactionAuditTests(unittest.TestCase):
 
     def test_outcome_trace_is_emitted_only_after_commit(self):
         node = self.functions["complete_trade_and_learn"]
-        calls = [
-            (child.lineno, child.func.id)
-            for child in ast.walk(node)
-            if isinstance(child, ast.Call) and isinstance(child.func, ast.Name)
-        ]
+        calls = []
+        for child in ast.walk(node):
+            if not isinstance(child, ast.Call):
+                continue
+            if isinstance(child.func, ast.Name):
+                name = child.func.id
+            elif isinstance(child.func, ast.Attribute):
+                name = child.func.attr
+            else:
+                continue
+            calls.append((child.lineno, name))
         commit_lines = [line for line, name in calls if name == "commit"]
         trace_lines = [line for line, name in calls if name == "_guardian_outcome_transaction_trace"]
         self.assertTrue(commit_lines)
@@ -35,7 +41,7 @@ class OutcomeTransactionAuditTests(unittest.TestCase):
     def test_learning_audit_marks_source_transaction_committed(self):
         body = ast.get_source_segment(self.source, self.functions["complete_trade_and_learn"])
         self.assertIn('"source_transaction_committed": True', body)
-        self.assertIn('"learning_update_count"', body)
+        self.assertIn("learning_update_count=len(learning_updates)", body)
 
     def test_guardian_trace_failure_is_non_blocking(self):
         helper = ast.get_source_segment(self.source, self.functions["_guardian_outcome_transaction_trace"])
