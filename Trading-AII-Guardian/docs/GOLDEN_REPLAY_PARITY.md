@@ -45,3 +45,23 @@ replay still requires a sanitized, immutable candle/history fixture, pinned
 runtime configuration, source-side expected trace, and a replay orchestrator
 that records every stage and compares outputs without importing or executing
 the live bot.
+
+
+## Additional indicator formula parity
+
+tests/test_indicator_golden_parity.py now pins the same source snapshot and
+compares independent test-only reference calculations for:
+
+- Wilder ADX: true range, directional movement, Wilder-smoothed TR/+DM/-DM,
+  DX sequence, initial ADX mean and subsequent smoothing, including the
+  source minimum-history and zero-directional-total behavior.
+- Bollinger: rolling mean, population standard deviation (ddof=0), band
+  bounds, normalized position, epsilon width and all four source decision
+  branches.
+- VWAP: typical-price weighting, source volume coercion (invalid -> 0),
+  retention of negative volume values, relative distance, strength and the
+  non-positive-total unavailable gate.
+
+The parity tests compare deterministic formula fixtures and do not import
+main.py. They do not certify every malformed DataFrame/pandas edge case,
+full indicator orchestration, live trace delivery or broker-side market truth.
