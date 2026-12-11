@@ -310,3 +310,20 @@ reproducibility for one snapshot. The GitHub ref is pinned at sandbox start;
 that does not prove a separately running trading-bot process uses the same
 commit. No live source code, strategy, database row, broker order, merge or
 deployment is changed. Human review is still required.
+
+
+## Payout-aware economics (isolated calculator)
+
+`guardian/economics.py` now provides a pure, tested calculator for binary
+payout outcomes. It computes net P&L, stake-normalized expectancy, profit
+factor and equity drawdown only when the caller supplies each trade's result,
+stake, payout rate, optional fee/slippage assumptions, and starting equity.
+It rejects missing or invalid assumptions rather than inventing them.
+
+This calculator is **not yet wired to the source bot or the virtual paper
+ledger**. The source bot still does not persist trusted stake, payout, fees or
+slippage for each outcome, so current live performance reports continue to
+mark monetary expectancy/profit factor/drawdown unavailable unless actual
+net P&L is present. The calculator is for controlled offline/paper analysis;
+it does not simulate broker fills or execute orders. See
+`docs/PAYOUT_AWARE_ECONOMICS.md`.
