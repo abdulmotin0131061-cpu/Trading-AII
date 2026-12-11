@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timezone
 from typing import Any
 
 from .audit_store import (
@@ -15,11 +16,25 @@ from .notifications import configured_chat_id, poll_telegram_updates, send_teleg
 from .health import check_health
 from .backtest import run_source_walk_forward
 from .llm_analysis import get_brain_status
-from .memory import recent_memory
+from .memory import recent_memory, record_memory_event
 
 ISSUE_ID = re.compile(r"^guardian-[0-9a-f]{24}$")
 PROPOSAL_ID = re.compile(r"^guardian-proposal-[0-9a-f]{12}$")
 TRACE_ID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def _record_memory_safely(issue_id: str, event_kind: str, event_key: str,
+                          metadata: dict[str, Any]) -> None:
+    """Best-effort audit append; a memory write failure never blocks user controls."""
+    fingerprint = issue_id.removeprefix("guardian-")[:64]
+    try:
+        record_memory_event(
+            issue_id=issue_id, fingerprint=fingerprint, event_kind=event_kind,
+            event_key=event_key, metadata=metadata,
+        )
+    except Exception:
+        # Existing issue/proposal decision storage remains authoritative.
+        return
 
 
 def _reply_for_command(text: str) -> str | None:
@@ -310,6 +325,12 @@ def _reply_for_command(text: str) -> str | None:
         status = "approved_for_testing" if command == "/approve-test" else "rejected"
         try:
             update_improvement_proposal_status(proposal_id, status, parts[2] if len(parts) > 2 else None)
+        _record_memory_safely(
+            str(proposal.get("issue_id", "guardian-unknown")),
+            "proposal_decision",
+            f"proposal-decision:{proposal_id}:{status}:{datetime.now(timezone.utc).isoformat()}",
+            {"proposal_id": proposal_id, "decision": status, "status": status},
+        )
         except ValueError as exc:
             return f"এই Proposal transition অনুমোদিত নয়: {exc}"
         if status == "approved_for_testing":
@@ -335,6 +356,11 @@ def _reply_for_command(text: str) -> str | None:
         "/reopen": "open",
     }[command]
     update_issue_status(issue_id, status, note)
+    _record_memory_safely(
+        issue_id, "issue_status",
+        f"issue-status:{issue_id}:{status}:{datetime.now(timezone.utc).isoformat()}",
+        {"status": status, "decision": status},
+    )
     if status == "user_reported_fixed":
         return (
             f"{issue_id} — তুমি জানিয়েছ সমস্যাটি ঠিক করেছ। "
