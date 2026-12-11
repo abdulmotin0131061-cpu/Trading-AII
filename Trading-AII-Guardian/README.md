@@ -31,7 +31,7 @@ Implemented on the feature branch:
 - Verified outcome performance analysis: WIN/LOSS/DRAW, win/loss rates, streaks, and asset/direction/timeframe/ATR-volatility/signal-score/ML-status/evidence-status buckets when source events include those fields. The indicator score is not a calibrated probability.
 - Conservative evidence-based checks for repeated errors, incomplete traces,
   and a low recent verified win rate (only after a minimum sample).
-- Hybrid local-first diagnostics: optional Ollama model support, with cloud fallback separately opt-in; both are disabled by default.
+- Hybrid local-first diagnostics: optional Ollama model support, with cloud fallback separately opt-in; both are disabled by default. Provider circuit breakers pause repeated failing calls, request timeouts are bounded, evidence text is allow-listed/sanitized, likely credential strings are redacted, and model output is length-limited. Model output remains hypotheses only; it cannot authorize a live change.
 - Docker worker, deployment notes, unit tests, and GitHub Actions checks.
 
 **Not deployed:** no Railway service, Guardian database, or Guardian Telegram bot
