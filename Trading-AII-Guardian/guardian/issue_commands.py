@@ -14,7 +14,7 @@ from .audit_store import (
 )
 from .notifications import configured_chat_id, poll_telegram_updates, send_telegram
 from .health import check_health
-from .backtest import run_source_walk_forward
+from .sandbox import run_proposal_sandbox
 from .llm_analysis import get_brain_status
 from .memory import recent_memory, record_memory_event
 from .paper import paper_summary
@@ -165,7 +165,7 @@ def _reply_for_command(text: str) -> str | None:
         if side not in {"BUY", "SELL"}:
             return "Side অবশ্যই BUY অথবা SELL হতে হবে।"
         try:
-            report = run_source_walk_forward(symbol, side, timeframe)
+            report = run_proposal_sandbox(proposal, symbol, side, timeframe)
         except Exception as exc:
             return (
                 "Read-only validation চালানো যায়নি। "
@@ -321,7 +321,7 @@ def _reply_for_command(text: str) -> str | None:
         try:
             update_improvement_proposal_status(
                 proposal_id, "testing",
-                f"User-approved read-only walk-forward validation started for {symbol} {side} {timeframe}",
+                f"User-approved pinned reproducibility sandbox started for {symbol} {side} {timeframe}",
             )
         except (ValueError, KeyError) as exc:
             return f"Proposal state পরিবর্তন করা যায়নি ({type(exc).__name__})।"
@@ -351,13 +351,26 @@ def _reply_for_command(text: str) -> str | None:
                 "কোনো live code/strategy পরিবর্তন হয়নি।"
             )
         metrics = report.get("pooled_out_of_sample_metrics") or {}
+        if report.get("reproducible") is not True:
+            try:
+                update_improvement_proposal_status(
+                    proposal_id, "failed",
+                    "Sandbox replay was not reproducible; progression blocked.",
+                )
+            except Exception:
+                pass
         _record_memory_safely(
             str(proposal.get("issue_id", "guardian-unknown")),
             "validation_result",
             f"validation:{proposal_id}:completed:{datetime.now(timezone.utc).isoformat()}",
             {
                 "proposal_id": proposal_id,
-                "validation_status": "completed_for_human_review",
+                "validation_status": report.get("sandbox_status", "completed_for_human_review"),
+                "proposal_sha256": report.get("proposal_sha256"),
+                "dataset_sha256": report.get("dataset_sha256"),
+                "replay_sha256": report.get("replay_sha256"),
+                "source_commit_sha": (report.get("source_version") or {}).get("commit_sha"),
+                "reproducible": report.get("reproducible"),
                 "market_symbol": symbol, "market_side": side, "timeframe": timeframe,
                 "sample_count": report.get("usable_samples", 0),
                 "fold_count": report.get("fold_count", 0),
@@ -376,10 +389,13 @@ def _reply_for_command(text: str) -> str | None:
             f"Majority baseline: {metrics.get('majority_baseline_accuracy_percent', 'Unavailable')}%\n"
             f"Brier: {metrics.get('brier_score', 'Unavailable')} | "
             f"Log loss: {metrics.get('log_loss', 'Unavailable')}\n"
-            f"Proposal remains in testing for human review. Validation report: "
-            f"{report.get('persistence_status', 'not persisted')}.\n"
-            "এটি ML feature/outcome mapping-এর read-only পরীক্ষা; full strategy backtest নয়, "
-            "এবং এটি live code/strategy release অনুমোদন করে না।"
+            f"Sandbox: {report.get('sandbox_status', 'unknown')} | Reproducible: {report.get('reproducible')}\n"
+            f"Source commit: {(report.get('source_version') or {}).get('commit_sha', 'Unavailable')}\n"
+            f"Dataset SHA-256: {str(report.get('dataset_sha256', 'Unavailable'))[:16]}...\n"
+            f"Proposal remains in {'testing for human review' if report.get('reproducible') else 'failed; progression blocked'}. "
+            f"Validation report: {report.get('persistence_status', 'not persisted')}.\n"
+            "এটি existing ML feature/outcome mapping-এর read-only reproducibility পরীক্ষা; proposed patch execute করে না, "
+            "full strategy backtest নয় এবং live code/strategy release অনুমোদন করে না।"
         )
     if command in {"/approve-test", "/reject-proposal"}:
         if len(parts) < 2 or not PROPOSAL_ID.fullmatch(parts[1]):
