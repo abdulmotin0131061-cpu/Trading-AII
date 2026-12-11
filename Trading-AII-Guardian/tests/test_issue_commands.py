@@ -57,12 +57,14 @@ class IssueCommandTests(unittest.TestCase):
             "total": 12, "matched_total": 12, "wins": 7, "losses": 4, "draws": 1,
             "win_rate_percent": 63.64, "average_gross_return_percent": 0.12,
             "result_price_mismatches": 0,
+            "breakdown": [{"symbol": "EUR/USD", "timeframe": "1min", "matched_total": 12, "win_rate_percent": 63.64}],
         }
         with patch.object(issue_commands, "paper_summary", return_value=report) as summary:
             reply = issue_commands._reply_for_command("/paper 14")
         summary.assert_called_once_with(14)
         self.assertIn("WIN 7", reply)
         self.assertIn("63.64%", reply)
+        self.assertIn("EUR/USD 1min", reply)
         self.assertIn("কোনো broker order", reply)
 
     def test_paper_command_rejects_invalid_days(self):
