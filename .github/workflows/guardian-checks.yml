@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: guardian-checks-${{ github.workflow }}-${{ github.ref }}
+  group: guardian-checks-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
