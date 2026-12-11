@@ -341,3 +341,6 @@ it does not simulate broker fills or execute orders. See
 
 
 The isolated replay indicator library now also includes EMA crossover and the full MACD formula chain (EMA fast/slow, MACD line, signal line, histogram) with source-style BUY/SELL/HOLD strength rules. All helpers remain offline-only and are not wired into the live signal engine.
+
+
+The pure replay indicator library now also covers Wilder ADX components, Bollinger bands (population standard deviation, source decision gates), and VWAP (source-compatible volume sanitization). All remain isolated from live signal execution; see `docs/PURE_INDICATORS.md` for known parity boundaries.
