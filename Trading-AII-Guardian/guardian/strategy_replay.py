@@ -380,6 +380,9 @@ def predict_logistic_model(model: Mapping[str, Any] | None,
 def build_setup_features_from_snapshot(
     close: Sequence[float], indicator: Mapping[str, Any], *,
     volume: Sequence[float] | None = None,
+    high: Sequence[float] | None = None,
+    low: Sequence[float] | None = None,
+    atr_period: int = 14,
 ) -> dict[str, Any]:
     """Recreate main.py::build_setup_features from a bounded closed-candle snapshot.
 
@@ -389,6 +392,19 @@ def build_setup_features_from_snapshot(
     closes = [_number(value, float("nan")) for value in close]
     if not closes or not all(math.isfinite(value) and value > 0 for value in closes):
         raise ValueError("close must contain finite positive prices")
+    if (high is None) != (low is None):
+        raise ValueError("high and low must be supplied together")
+    highs = [_number(value, float("nan")) for value in high] if high is not None else None
+    lows = [_number(value, float("nan")) for value in low] if low is not None else None
+    if highs is not None:
+        if len(highs) != len(closes) or len(lows) != len(closes):
+            raise ValueError("high and low must align with close")
+        if not all(math.isfinite(v) and v > 0 for v in highs + lows):
+            raise ValueError("high and low must be finite positive prices")
+        if any(h < l for h, l in zip(highs, lows)):
+            raise ValueError("high cannot be below low")
+    if isinstance(atr_period, bool) or not isinstance(atr_period, int) or atr_period < 1:
+        raise ValueError("atr_period must be a positive integer")
     if volume is not None:
         volumes = [_number(value, float("nan")) for value in volume]
         if len(volumes) != len(closes) or not all(math.isfinite(v) and v >= 0 for v in volumes):
@@ -417,15 +433,24 @@ def build_setup_features_from_snapshot(
     macd_signal = ema(macd_line, 9)
     hist_value = macd_line[-1] - macd_signal[-1]
 
-    tr = []
-    for i, value in enumerate(closes):
-        if i == 0:
-            tr.append(0.0)
-        else:
-            # build_setup_features uses the source _atr_series output; this
-            # close-only adapter cannot infer high/low, so ATR is supplied below.
-            tr.append(abs(value - closes[i - 1]))
-    atr_value = _number(indicator.get("atr"), 0.0)
+    true_range = None
+    if highs is not None and lows is not None:
+        true_range = []
+        for i in range(len(closes)):
+            terms = [highs[i] - lows[i]]
+            if i > 0:
+                terms.extend([abs(highs[i] - closes[i - 1]),
+                              abs(lows[i] - closes[i - 1])])
+            true_range.append(max(terms))
+        atr_series = [
+            (sum(true_range[i - atr_period + 1:i + 1]) / atr_period
+             if i + 1 >= atr_period else None)
+            for i in range(len(true_range))
+        ]
+        atr_value = atr_series[-1] if atr_series[-1] is not None else 0.0
+    else:
+        atr_value = _number(indicator.get("atr"), 0.0)
+        atr_series = None
     atr_pct = atr_value / max(price, 1e-12) * 100.0
 
     volume_ratio = 1.0
@@ -472,14 +497,15 @@ def build_setup_features_from_snapshot(
         "ema5": ema5, "ema13": ema13, "ema_spread": ema_spread,
         "ema12": ema12_series[-1], "ema26": ema26_series[-1],
         "macd_line": macd_line[-1], "macd_signal": macd_signal[-1],
-        "macd_histogram": hist_value, "atr_value": atr_value,
+        "macd_histogram": hist_value, "true_range": true_range,
+        "atr_series": atr_series, "atr_value": atr_value,
         "atr_percent": atr_pct, "volume_ratio": volume_ratio,
         "vwap_distance": vwap_distance, "bollinger_position": bb_position,
         "buy_vote_count": buy_votes, "sell_vote_count": sell_votes,
         "total_directional_votes": total_votes,
     }
     normalized["parity_note"] = (
-        "ATR is consumed from the supplied source indicator snapshot; "
-        "OHLC high/low are not inferred from close-only inputs."
+        "ATR is recomputed with source rolling true-range semantics from supplied OHLC; "
+        "when high/low are omitted, the explicit source ATR snapshot is used."
     )
     return normalized
