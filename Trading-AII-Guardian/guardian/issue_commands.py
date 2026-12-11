@@ -103,6 +103,8 @@ def _reply_for_command(text: str) -> str | None:
             return "ব্যবহার: /paper [days] — 1 থেকে 365 দিনের মধ্যে দিন দিন।"
         try:
             days = int(parts[1]) if len(parts) == 2 else 30
+            if not 1 <= days <= 365:
+                return "দিনের সংখ্যা 1 থেকে 365-এর মধ্যে হতে হবে।"
             report = paper_summary(days)
         except (ValueError, TypeError):
             return "দিনের সংখ্যা 1 থেকে 365-এর মধ্যে হতে হবে।"
