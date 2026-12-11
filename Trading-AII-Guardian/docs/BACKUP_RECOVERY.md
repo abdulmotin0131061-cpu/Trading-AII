@@ -32,8 +32,25 @@ python -m guardian.backup prune --retention-days 30
 
 Pruning removes only old archives that pass manifest hash and PostgreSQL archive
 verification. Corrupt or unverifiable backups are retained for manual review.
-Schedule `create` with an external scheduler (Railway cron or host cron) only
-after the persistent volume and backup destination are configured.
+An optional separate scheduler process is available:
+
+```bash
+GUARDIAN_BACKUP_SCHEDULER_ENABLED=true python -m guardian.backup_scheduler
+```
+
+It creates a backup immediately, then repeats at
+`GUARDIAN_BACKUP_INTERVAL_HOURS` (default 24). After a successful backup it
+prunes only verified archives older than `GUARDIAN_BACKUP_RETENTION_DAYS`
+(default 30). Failures are logged and retried after
+`GUARDIAN_BACKUP_RETRY_MINUTES` (default 15); pruning is skipped if creation
+fails. A one-off cycle can be run with
+`python -m guardian.backup_scheduler --once`.
+
+The scheduler is disabled by default and must run as a separate process.
+Set `GUARDIAN_BACKUP_DIR` to an actually mounted persistent, protected volume
+before enabling it. A path such as `/data/guardian-backups` is only an example;
+the code cannot verify that the platform has mounted durable storage. An
+external scheduler (Railway cron or host cron) is also supported.
 
 ## Recovery procedure (manual, never automatic)
 
