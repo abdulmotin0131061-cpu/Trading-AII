@@ -5258,11 +5258,21 @@ def complete_trade_and_learn(trade_id, symbol, result, entry_price, indicator_op
                         """,
                         (delta, symbol, name),
                     )
-                    learning_updates.append({
-                        "indicator": name, "signal": signal,
-                        "trade_side": trade_side, "correct": correct,
-                        "accuracy_factor_delta": delta,
-                    })
+                    if cur.rowcount > 0:
+                        learning_updates.append({
+                            "indicator": name, "signal": signal,
+                            "trade_side": trade_side, "correct": correct,
+                            "accuracy_factor_delta": delta,
+                            "rows_updated": cur.rowcount,
+                        })
+                    else:
+                        learning_updates.append({
+                            "indicator": name, "signal": signal,
+                            "trade_side": trade_side, "correct": correct,
+                            "accuracy_factor_delta": 0.0,
+                            "rows_updated": 0,
+                            "update_status": "no_matching_market_weight_row",
+                        })
 
             conn.commit()
             cur.close()
