@@ -133,6 +133,20 @@ Configure a dedicated Guardian database before running `init_db`. For optional G
 Trading-AII bot uses its own root-level `.env` based on
 `docs/TRADING_AII_ENV.example`. Never commit either `.env` file.
 
+## Automated Guardian tests
+
+From `Trading-AII-Guardian`, run:
+
+```bash
+python -m compileall -q guardian
+PYTHONPATH=. python -m unittest discover -s tests -v
+```
+
+The dedicated GitHub Actions workflow runs module compilation and the unit
+suite on relevant Guardian changes and pull requests. It does not require
+production credentials or a live Guardian database. Unit-test success is not
+a substitute for PostgreSQL integration tests or a deployed runtime check.
+
 ## Safety and release blockers
 
 - Rotate every credential that was previously exposed in source code. This
