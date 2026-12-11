@@ -1126,11 +1126,47 @@ _telegram_lock = threading.Lock()
 
 
 
-def send_telegram_msg(message):
+def send_telegram_msg(message, trace_id=None, trade_id=None, message_type="unknown"):
+
+    def _trace_delivery(operation, status, outputs=None, reason=None):
+
+        if not (GUARDIAN_OBSERVER_AVAILABLE and trace_id):
+
+            return
+
+        try:
+
+            record_stage(
+
+                trace_id=trace_id, component="notification.telegram",
+
+                operation=operation,
+
+                inputs={"trade_id": trade_id, "message_type": message_type,
+
+                        "message_length": len(message) if isinstance(message, str) else None},
+
+                outputs=outputs or {},
+
+                decision={"delivery_status": status, "failure_reason": reason},
+
+                data_quality={"message_body_logged": False, "credentials_or_chat_id_logged": False},
+
+                status=status,
+
+            )
+
+        except Exception:
+
+            pass
+
+
 
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
 
         print("Telegram configuration missing; message not sent.")
+
+        _trace_delivery("telegram_delivery_skipped", "not_configured", reason="missing_configuration")
 
         return False
 
@@ -1164,15 +1200,25 @@ def send_telegram_msg(message):
 
                 print("Telegram API Error: response was not accepted")
 
+                _trace_delivery("telegram_delivery_rejected", "failed", reason="provider_rejected")
+
                 return False
 
 
+
+            _trace_delivery("telegram_delivery_accepted", "sent",
+
+                            outputs={"http_status": response.status_code, "provider_accepted": True})
 
             return True
 
         except Exception as exc:
 
             print(f"Telegram Send Error: {type(exc).__name__}")
+
+            _trace_delivery("telegram_delivery_failed", "failed",
+
+                            reason=type(exc).__name__)
 
             return False
 
@@ -5294,7 +5340,7 @@ def retry_unsent_messages():
 
                 """
 
-                SELECT id, msg_sent, result_sent, entry_message, result_message
+                SELECT id, msg_sent, result_sent, entry_message, result_message, final_decision_meta
 
                 FROM trades
 
@@ -5324,15 +5370,33 @@ def retry_unsent_messages():
 
     for row in rows:
 
+        decision_meta = row.get("final_decision_meta") or {}
+
+        if isinstance(decision_meta, str):
+
+            try:
+
+                decision_meta = json.loads(decision_meta)
+
+            except (TypeError, ValueError):
+
+                decision_meta = {}
+
+        trace_id = decision_meta.get("guardian_trace_id") if isinstance(decision_meta, dict) else None
+
         if not row.get("msg_sent") and row.get("entry_message"):
 
-            if send_telegram_msg(row["entry_message"]):
+            if send_telegram_msg(row["entry_message"], trace_id=trace_id,
+
+                                 trade_id=row["id"], message_type="entry_retry"):
 
                 mark_message_sent(row["id"], "entry")
 
         if not row.get("result_sent") and row.get("result_message"):
 
-            if send_telegram_msg(row["result_message"]):
+            if send_telegram_msg(row["result_message"], trace_id=trace_id,
+
+                                 trade_id=row["id"], message_type="result_retry"):
 
                 mark_message_sent(row["id"], "result")
 
@@ -5536,7 +5600,9 @@ def check_result():
 
         store_trade_message(trade_id, "result", msg)
 
-        if send_telegram_msg(msg):
+        if send_telegram_msg(msg, trace_id=_trace_id,
+
+                             trade_id=trade_id, message_type="result"):
 
             mark_message_sent(trade_id, "result")
 
@@ -6144,7 +6210,9 @@ def run_scanner():
             decision={"final_decision": final.get("decision"), "signal_created": True},
         )
 
-    if send_telegram_msg(entry_message):
+    if send_telegram_msg(entry_message, trace_id=_trace_id,
+
+                         trade_id=saved_id, message_type="entry"):
 
         mark_message_sent(saved_id, "entry")
 
