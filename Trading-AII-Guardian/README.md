@@ -395,3 +395,17 @@ This is a backup utility, not a production backup service: scheduling,
 encryption, off-site replication, and an isolated restore drill still need
 infrastructure configuration and verification. Recovery is intentionally
 manual and must target a separate database.
+
+
+### Paper observer evidence rules
+
+Guardian's read-only Paper Ledger records only trace-correlated source signals
+whose outcome transaction was committed. It does not send broker orders or
+write to the source database. Trace IDs must be valid UUIDs; the outcome time
+must be explicitly present and timezone-aware; symbol/timeframe and finite
+prices are required. Result/price mismatches remain visible in the observation
+count but are excluded from matched win/loss/draw rates and average gross return.
+Repeated syncs are idempotent, including mismatch counters.
+
+The ledger is not an independent strategy backtest, and gross price return
+excludes fees, spread, slippage and settlement rules.
