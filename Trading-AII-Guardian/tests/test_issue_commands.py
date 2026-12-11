@@ -2,7 +2,8 @@ import unittest
 from unittest.mock import patch
 
 from guardian import issue_commands
-from guardian.issue_tracker import has_new_evidence_since_user_action
+from guardian.issue_tracker import (has_new_evidence_since_user_action,
+                                    should_time_escalate_ignored_issue)
 from guardian import runner
 
 
@@ -176,6 +177,37 @@ class IssueCommandTests(unittest.TestCase):
             issue_commands.process_telegram_commands()
         status.assert_not_called()
         save.assert_called_once_with("telegram_update_offset", "18")
+
+    def test_ignored_issue_escalates_after_24_hours_when_still_observed(self):
+        from datetime import datetime, timezone
+        issue = {"status": "ignored", "user_decisions": [
+            {"at": "2026-12-01T04:00:00+00:00", "status": "ignored"}]}
+        now = datetime(2026, 12, 2, 4, 0, tzinfo=timezone.utc)
+        self.assertTrue(should_time_escalate_ignored_issue(issue, now=now))
+
+    def test_ignored_issue_does_not_escalate_before_24_hours(self):
+        from datetime import datetime, timezone
+        issue = {"status": "ignored", "user_decisions": [
+            {"at": "2026-12-01T04:00:00+00:00", "status": "ignored"}]}
+        now = datetime(2026, 12, 2, 3, 59, tzinfo=timezone.utc)
+        self.assertFalse(should_time_escalate_ignored_issue(issue, now=now))
+
+    def test_acknowledged_issue_is_not_time_escalated(self):
+        from datetime import datetime, timezone
+        issue = {"status": "acknowledged", "user_decisions": [
+            {"at": "2026-12-01T04:00:00+00:00", "status": "acknowledged"}]}
+        now = datetime(2026, 12, 5, 4, 0, tzinfo=timezone.utc)
+        self.assertFalse(should_time_escalate_ignored_issue(issue, now=now))
+
+    def test_system_escalation_restarts_the_24_hour_quiet_period(self):
+        from datetime import datetime, timezone
+        issue = {"status": "ignored", "user_decisions": [
+            {"at": "2026-12-01T04:00:00+00:00", "status": "ignored"},
+            {"at": "2026-12-02T04:00:00+00:00", "status": "system_escalated"}]}
+        now = datetime(2026, 12, 3, 3, 59, tzinfo=timezone.utc)
+        self.assertFalse(should_time_escalate_ignored_issue(issue, now=now))
+        now = datetime(2026, 12, 3, 4, 0, tzinfo=timezone.utc)
+        self.assertTrue(should_time_escalate_ignored_issue(issue, now=now))
 
 
 if __name__ == "__main__":
