@@ -161,3 +161,16 @@ CREATE INDEX IF NOT EXISTS idx_guardian_paper_observations_time
     ON guardian_paper_observations(occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_guardian_paper_observations_market
     ON guardian_paper_observations(symbol, timeframe, occurred_at DESC);
+
+
+-- Explicit payout/cost assumptions are append-only and separate from observed outcomes.
+-- They are never inferred from a signal or overwritten on retry.
+CREATE TABLE IF NOT EXISTS guardian_paper_economic_terms (
+    trace_id UUID PRIMARY KEY REFERENCES guardian_paper_observations(trace_id),
+    stake DOUBLE PRECISION NOT NULL CHECK (stake > 0 AND stake < 'Infinity'::double precision),
+    payout_rate DOUBLE PRECISION NOT NULL CHECK (payout_rate >= 0 AND payout_rate < 'Infinity'::double precision),
+    fee DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (fee >= 0 AND fee < 'Infinity'::double precision),
+    slippage_bps DOUBLE PRECISION NOT NULL DEFAULT 0
+        CHECK (slippage_bps >= 0 AND slippage_bps <= 10000 AND slippage_bps < 'Infinity'::double precision),
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
