@@ -154,5 +154,26 @@ class Worker:
         save.assert_not_called()
 
 
+    def test_missing_function_baseline_is_backfilled_without_new_commit(self):
+        manifest = {"main.py": "blob-a"}
+        previous = {"commit_sha": "commit-a",
+                    "file_manifest": {"files": manifest, "functions": {}}}
+        hashes = {"run": "fn-a"}
+        with patch.object(code_monitor, "settings", SimpleNamespace(
+            source_github_repo="owner/repo", source_github_ref="main",
+            source_github_python_paths="main.py", source_github_token=""
+        )), \
+             patch.object(code_monitor, "fetch_repository_manifest",
+                          return_value=("commit-a", manifest)), \
+             patch.object(code_monitor, "fetch_function_hashes", return_value=hashes), \
+             patch.object(code_monitor, "latest_code_snapshot", return_value=previous), \
+             patch.object(code_monitor, "save_code_snapshot") as save:
+            self.assertIsNone(code_monitor.check_source_changes())
+        save.assert_called_once_with(
+            "owner/repo", "main", "commit-a",
+            {"files": manifest, "functions": {"main.py": hashes}},
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
