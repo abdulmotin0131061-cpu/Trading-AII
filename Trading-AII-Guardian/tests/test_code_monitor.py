@@ -94,5 +94,44 @@ class Worker:
                 code_monitor.check_source_changes()
 
 
+    def test_repository_manifest_fails_closed_when_github_tree_is_truncated(self):
+        class Response:
+            def __init__(self, payload):
+                self.payload = payload
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return self.payload
+
+        responses = [
+            Response({"sha": "commit-a", "commit": {"tree": {"sha": "tree-a"}}}),
+            Response({"truncated": True, "tree": [{"type": "blob", "path": "main.py", "sha": "blob-a"}]}),
+        ]
+        with patch.object(code_monitor.requests, "get", side_effect=responses):
+            with self.assertRaisesRegex(RuntimeError, "truncated"):
+                code_monitor.fetch_repository_manifest("owner/repo", "main")
+
+    def test_repository_manifest_rejects_empty_tree(self):
+        class Response:
+            def __init__(self, payload):
+                self.payload = payload
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return self.payload
+
+        responses = [
+            Response({"sha": "commit-a", "commit": {"tree": {"sha": "tree-a"}}}),
+            Response({"truncated": False, "tree": []}),
+        ]
+        with patch.object(code_monitor.requests, "get", side_effect=responses):
+            with self.assertRaisesRegex(RuntimeError, "empty source manifest"):
+                code_monitor.fetch_repository_manifest("owner/repo", "main")
+
+    def test_rejects_parent_traversal_source_path(self):
+        with self.assertRaisesRegex(ValueError, "repository-relative"):
+            code_monitor.fetch_source_file("owner/repo", "commit-sha", "../secrets.py")
+
+
 if __name__ == "__main__":
     unittest.main()
