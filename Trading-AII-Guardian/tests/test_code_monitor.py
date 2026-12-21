@@ -133,5 +133,26 @@ class Worker:
             code_monitor.fetch_source_file("owner/repo", "commit-sha", "../secrets.py")
 
 
+    def test_invalid_changed_python_file_does_not_advance_snapshot(self):
+        previous = {
+            "commit_sha": "commit-old",
+            "file_manifest": {"files": {"main.py": "blob-old"},
+                              "functions": {"main.py": {"run": "fn-old"}}},
+        }
+        with patch.object(code_monitor, "settings", SimpleNamespace(
+            source_github_repo="owner/repo", source_github_ref="main",
+            source_github_python_paths="main.py", source_github_token=""
+        )), \
+             patch.object(code_monitor, "fetch_repository_manifest",
+                          return_value=("commit-new", {"main.py": "blob-new"})), \
+             patch.object(code_monitor, "fetch_function_hashes",
+                          side_effect=SyntaxError("invalid Python source")), \
+             patch.object(code_monitor, "latest_code_snapshot", return_value=previous), \
+             patch.object(code_monitor, "save_code_snapshot") as save:
+            with self.assertRaises(SyntaxError):
+                code_monitor.check_source_changes()
+        save.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
