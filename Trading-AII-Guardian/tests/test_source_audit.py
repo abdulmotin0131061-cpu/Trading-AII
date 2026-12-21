@@ -409,15 +409,15 @@ def _recency_weight(age_days):
     def test_nested_trace_call_is_not_misattributed_to_parent_calculation(self):
         report = audit_source("""
 def indicator_outer(values):
-    def helper():
+    def indicator_inner():
         _guardian_formula_trace("inner", "step", intermediates={"x": 1})
         return 1
-    return helper()
+    return indicator_inner()
 """)
         outer = next(x for x in report["functions"] if x["qualified_name"] == "indicator_outer")
-        nested = next(x for x in report["functions"] if x["qualified_name"] == "indicator_outer.helper")
+        nested = next(x for x in report["functions"] if x["qualified_name"] == "indicator_outer.indicator_inner")
         self.assertEqual(outer["trace_level"], "NOT_INSTRUMENTED")
-        self.assertEqual(nested["trace_level"], "NOT_INSTRUMENTED")
+        self.assertEqual(nested["trace_level"], "FORMULA_STEPS_PARTIAL")
 
     def test_same_named_class_methods_keep_distinct_qualified_names(self):
         report = audit_source("""
