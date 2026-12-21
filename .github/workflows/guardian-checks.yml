@@ -26,6 +26,20 @@ jobs:
   tests:
     name: Guardian compile, tests and source audit
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: guardian_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d guardian_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     timeout-minutes: 20
     defaults:
       run:
@@ -50,6 +64,7 @@ jobs:
       - name: Run unit tests
         env:
           PYTHONPATH: .
+          GUARDIAN_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/guardian_test
         run: python -m unittest discover -s tests -v
       - name: Enforce minimum calculation trace coverage
         run: python -m guardian.source_audit ../main.py --fail-on-uninstrumented
