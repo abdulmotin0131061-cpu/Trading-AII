@@ -129,9 +129,17 @@ class Worker:
                 code_monitor.fetch_repository_manifest("owner/repo", "main")
 
     def test_rejects_parent_traversal_source_path(self):
-        with self.assertRaisesRegex(ValueError, "repository-relative"):
+        with self.assertRaisesRegex(ValueError, "normalized repository-relative"):
             code_monitor.fetch_source_file("owner/repo", "commit-sha", "../secrets.py")
 
+
+    def test_rejects_non_normalized_repository_paths(self):
+        invalid_paths = ("/main.py", "./main.py", "src//main.py",
+                         "src/../main.py", r"src\\main.py", "src/\x00main.py")
+        for path in invalid_paths:
+            with self.subTest(path=repr(path)):
+                with self.assertRaisesRegex(ValueError, "normalized repository-relative"):
+                    code_monitor.fetch_source_file("owner/repo", "commit-sha", path)
 
     def test_invalid_changed_python_file_does_not_advance_snapshot(self):
         previous = {
