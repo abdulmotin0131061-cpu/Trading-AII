@@ -131,7 +131,7 @@ def update_issue_status(issue_id: str, status: str, note: str | None = None) -> 
                                  WHEN %s<>'resolved' THEN NULL
                                  ELSE resolved_at END,
                 user_decisions=user_decisions || jsonb_build_array(
-                    jsonb_build_object('at', NOW(), 'status', %s, 'note', %s)),
+                    jsonb_build_object('at', NOW(), 'status', %s::text, 'note', %s::text)),
                 last_seen_at=NOW()
             WHERE issue_id=%s
             """,
@@ -383,7 +383,7 @@ def update_improvement_proposal_status(proposal_id: str, status: str,
             """UPDATE guardian_improvement_proposals
                SET status=%s, updated_at=NOW(),
                    user_decisions=user_decisions || jsonb_build_array(
-                     jsonb_build_object('at', NOW(), 'status', %s, 'note', %s))
+                     jsonb_build_object('at', NOW(), 'status', %s::text, 'note', %s::text))
                WHERE proposal_id=%s""",
             (status, status, note, proposal_id),
         )
