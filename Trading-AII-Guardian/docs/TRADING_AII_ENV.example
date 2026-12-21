@@ -1,0 +1,22 @@
+# Trading-AII source bot environment variables.
+# Use secrets from your own provider dashboard; never paste them into GitHub.
+DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DATABASE?sslmode=require
+
+# Twelve Data keys (one or more; the bot loads all non-empty entries).
+TWELVE_DATA_API_KEY_1=
+TWELVE_DATA_API_KEY_2=
+TWELVE_DATA_API_KEY_3=
+TWELVE_DATA_API_KEY_4=
+TWELVE_DATA_API_KEY_5=
+TWELVE_DATA_API_KEY_6=
+
+# Source bot's Telegram destination (optional if Telegram alerts are disabled).
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=
+
+# Optional dedicated Guardian audit database. Must NOT be the source trading DB.
+GUARDIAN_DATABASE_URL=
+
+# Optional result-provider key overrides.
+RESULT_KEY_ENTRY=
+RESULT_KEY_EXIT=
