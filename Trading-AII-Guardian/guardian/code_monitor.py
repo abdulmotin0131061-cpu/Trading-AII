@@ -65,8 +65,10 @@ def fetch_repository_manifest(repository: str, git_ref: str) -> tuple[str, dict[
 
 def fetch_source_file(repository: str, commit_sha: str, path: str) -> str:
     """Fetch bounded source text from an immutable GitHub commit."""
-    if not path or path.startswith("/") or ".." in path.split("/"):
-        raise ValueError("Source path must be a repository-relative path")
+    parts = path.split("/") if isinstance(path, str) else []
+    if (not path or path.startswith("/") or "\\" in path or "\x00" in path
+            or any(part in {"", ".", ".."} for part in parts)):
+        raise ValueError("Source path must be a normalized repository-relative path")
     safe_repo = quote(repository, safe="/")
     safe_path = quote(path, safe="/")
     response = requests.get(
