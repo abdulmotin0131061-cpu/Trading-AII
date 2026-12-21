@@ -440,3 +440,24 @@ aggregated helper calculations (including numeric sanitization, clamping and
 indicator-opinion assembly), function-boundary traces, and functions that have
 no direct trace instrumentation. It never labels a function as fully captured
 based only on a boundary event.
+
+## PostgreSQL integration tests
+
+The CI workflow starts a disposable PostgreSQL 16 service and runs the
+integration tests in `tests/test_postgres_integration.py` against the
+dedicated `guardian_test` database. Each test run creates a uniquely named
+temporary schema, initializes the Guardian schema inside it, and drops only
+that schema afterward. The test module refuses a database name that does not
+contain `test` and refuses URLs matching configured Guardian or source-bot
+database URLs.
+
+To run these tests locally, install the project requirements and point
+`GUARDIAN_TEST_DATABASE_URL` at a disposable database whose name contains
+`test`:
+
+```bash
+GUARDIAN_TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/guardian_test \
+  PYTHONPATH=. python -m unittest tests.test_postgres_integration -v
+```
+
+Never point this variable at a production or live Trading-AII database.
