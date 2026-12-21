@@ -97,5 +97,49 @@ class PostgreSQLAuditIntegrationTests(unittest.TestCase):
         self.assertEqual(issue["user_decisions"][-1]["note"], "verified in test")
 
 
+    def test_notification_claim_is_atomic_and_retryable_after_release(self):
+        issue_id = "integration-" + uuid4().hex
+        audit_store.upsert_issue(
+            issue_id=issue_id, fingerprint="fp-" + uuid4().hex,
+            title="Notification dedup test", severity="low",
+        )
+        self.assertTrue(audit_store.claim_issue_notification(issue_id, cooldown_hours=6))
+        self.assertFalse(audit_store.claim_issue_notification(issue_id, cooldown_hours=6))
+        audit_store.release_issue_notification(issue_id)
+        self.assertTrue(audit_store.claim_issue_notification(issue_id, cooldown_hours=6))
+
+    def test_improvement_proposal_requires_valid_lifecycle_transitions(self):
+        issue_id = "integration-" + uuid4().hex
+        audit_store.upsert_issue(
+            issue_id=issue_id, fingerprint="fp-" + uuid4().hex,
+            title="Proposal lifecycle test", severity="low",
+        )
+        proposal_id = audit_store.create_improvement_proposal({
+            "issue_id": issue_id,
+            "title": "Offline validation proposal",
+            "rationale": "Integration test evidence only.",
+            "proposed_action": "Run isolated validation; do not change live strategy.",
+            "risk_level": "low",
+            "validation_plan": {"mode": "offline"},
+            "evidence": {"source": "postgres-integration-test"},
+        })
+        self.assertTrue(proposal_id)
+        audit_store.update_improvement_proposal_status(
+            proposal_id, "approved_for_testing", "explicit test approval"
+        )
+        audit_store.update_improvement_proposal_status(proposal_id, "testing")
+        audit_store.update_improvement_proposal_status(proposal_id, "passed")
+        proposal = audit_store.get_improvement_proposal(proposal_id)
+        self.assertEqual(proposal["status"], "passed")
+        self.assertEqual(proposal["user_decisions"][-1]["status"], "passed")
+        with self.assertRaises(ValueError):
+            audit_store.update_improvement_proposal_status(proposal_id, "testing")
+
+    def test_schema_initialization_is_repeatable(self):
+        audit_store.initialize_database()
+        audit_store.initialize_database()
+        self.assertEqual(audit_store.recent_issues(limit=1).__class__, list)
+
+
 if __name__ == "__main__":
     unittest.main()
