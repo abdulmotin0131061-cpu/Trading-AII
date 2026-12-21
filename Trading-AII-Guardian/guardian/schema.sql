@@ -141,7 +141,7 @@ CREATE INDEX IF NOT EXISTS idx_guardian_memory_issue_time
 CREATE INDEX IF NOT EXISTS idx_guardian_memory_fingerprint_time
     ON guardian_audit_memory(fingerprint, created_at DESC);
 
--- Read-only virtual paper ledger; one row per source signal trace.
+-- Read-only virtual paper ledger: one row per source signal trace.
 -- It records only a signal whose source outcome transaction was committed.
 CREATE TABLE IF NOT EXISTS guardian_paper_observations (
     trace_id UUID PRIMARY KEY,
