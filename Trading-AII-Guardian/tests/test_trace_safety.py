@@ -54,6 +54,15 @@ class TraceSafetyTests(unittest.TestCase):
         self.assertNotIn("password123", safe)
         self.assertIn("https://alice:[REDACTED]@example.org/private", safe)
 
+    def test_unserializable_object_repr_is_never_logged(self):
+        class SecretObject:
+            def __repr__(self):
+                return "SecretObject(api_key='must-not-leak')"
+
+        safe = trace._safe_value(SecretObject())
+        self.assertEqual(safe, "[UNSERIALIZABLE:SecretObject]")
+        self.assertNotIn("must-not-leak", safe)
+
     def test_persistence_retries_transient_failures_then_succeeds(self):
         before = trace.get_trace_writer_health()["persistence_retry_attempts"]
         with patch("guardian.audit_store.save_trace_event", side_effect=[OSError("temporary"), None]) as save, \
