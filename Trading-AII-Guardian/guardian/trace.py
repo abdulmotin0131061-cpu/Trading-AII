@@ -147,7 +147,9 @@ def _safe_value(value: Any, key: str = "") -> Any:
             return value.isoformat()
         except Exception:
             pass
-    return repr(value)[:500]
+    # Never serialize arbitrary object repr(): custom repr methods can embed
+    # credentials, payloads or unbounded private state.
+    return f"[UNSERIALIZABLE:{type(value).__name__}]"
 
 
 def emit_event(event: TraceEvent) -> dict[str, Any]:
