@@ -448,6 +448,17 @@ def indicator_parent(values):
         self.assertIsNone(item["aggregation_owner"])
 
 
+    def test_module_level_numeric_helper_keeps_aggregation_owner(self):
+        report = audit_source("""
+def _safe_float(value):
+    return float(value)
+""")
+        item = next(x for x in report["functions"] if x["qualified_name"] == "_safe_float")
+        self.assertEqual(item["trace_level"], "AGGREGATED_IN_CALLER")
+        self.assertEqual(item["aggregation_owner"], "callers (finite numeric validation)")
+
+
+
 if __name__ == "__main__":
     unittest.main()
 
