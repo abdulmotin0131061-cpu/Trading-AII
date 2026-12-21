@@ -129,7 +129,10 @@ def audit_source(source: str) -> dict[str, Any]:
         boundary_trace = bool(calls & TRACE_CALL_NAMES) or "trace_function" in decorators
         if formula_trace:
             level = "FORMULA_STEPS_PARTIAL"
-        elif name in AGGREGATED_HELPERS:
+        elif qualified == name and name in AGGREGATED_HELPERS:
+            # Aggregation ownership is declared only for the known module-level
+            # helper. A nested/class method with the same short name must not
+            # inherit that classification without its own evidence.
             level = "AGGREGATED_IN_CALLER"
         elif boundary_trace:
             level = "BOUNDARY_ONLY"
