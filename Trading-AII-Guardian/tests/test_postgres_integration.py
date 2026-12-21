@@ -27,11 +27,23 @@ class PostgreSQLAuditIntegrationTests(unittest.TestCase):
         dbname = str(details.get("dbname", "")).lower()
         if "test" not in dbname:
             raise RuntimeError("Refusing integration tests: test database name must contain 'test'.")
+        target_identity = (
+            str(details.get("host", "localhost")).lower(),
+            str(details.get("port", "5432")),
+            dbname,
+        )
         for key in ("GUARDIAN_DATABASE_URL", "DATABASE_URL",
                     "TRADING_AII_READONLY_DATABASE_URL"):
             configured = os.getenv(key, "").strip()
-            if configured and conninfo_to_dict(configured) == details:
-                raise RuntimeError(f"Refusing integration tests: test URL matches {key}.")
+            if configured:
+                source = conninfo_to_dict(configured)
+                source_identity = (
+                    str(source.get("host", "localhost")).lower(),
+                    str(source.get("port", "5432")),
+                    str(source.get("dbname", "")).lower(),
+                )
+                if source_identity == target_identity:
+                    raise RuntimeError(f"Refusing integration tests: test database matches {key}.")
         cls.schema = "guardian_it_" + uuid4().hex[:12]
         with psycopg.connect(TEST_URL, autocommit=True, connect_timeout=8) as conn:
             conn.execute(f'CREATE SCHEMA "{cls.schema}"')
