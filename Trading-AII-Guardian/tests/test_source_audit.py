@@ -406,6 +406,35 @@ def _recency_weight(age_days):
         self.assertEqual(item["aggregation_owner"], "_recency_weighted_statistics")
 
 
+    def test_nested_trace_call_is_not_misattributed_to_parent_calculation(self):
+        report = audit_source("""
+def indicator_outer(values):
+    def helper():
+        _guardian_formula_trace("inner", "step", intermediates={"x": 1})
+        return 1
+    return helper()
+""")
+        outer = next(x for x in report["functions"] if x["qualified_name"] == "indicator_outer")
+        nested = next(x for x in report["functions"] if x["qualified_name"] == "indicator_outer.helper")
+        self.assertEqual(outer["trace_level"], "NOT_INSTRUMENTED")
+        self.assertEqual(nested["trace_level"], "NOT_INSTRUMENTED")
+
+    def test_same_named_class_methods_keep_distinct_qualified_names(self):
+        report = audit_source("""
+class Fast:
+    def indicator_value(self, values):
+        return sum(values)
+class Slow:
+    def indicator_value(self, values):
+        _guardian_formula_trace("slow", "sum", intermediates={"value": sum(values)})
+        return sum(values)
+""")
+        items = {x["qualified_name"]: x for x in report["functions"]}
+        self.assertEqual(items["Fast.indicator_value"]["trace_level"], "NOT_INSTRUMENTED")
+        self.assertEqual(items["Slow.indicator_value"]["trace_level"], "FORMULA_STEPS_PARTIAL")
+        self.assertEqual(len(items), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
 
