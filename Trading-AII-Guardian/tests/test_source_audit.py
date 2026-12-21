@@ -435,6 +435,19 @@ class Slow:
         self.assertEqual(len(items), 2)
 
 
+    def test_nested_same_named_numeric_helper_is_not_assumed_aggregated(self):
+        report = audit_source("""
+def indicator_parent(values):
+    def _safe_float(value):
+        return float(value)
+    return _safe_float(values[0])
+""")
+        item = next(x for x in report["functions"]
+                    if x["qualified_name"] == "indicator_parent._safe_float")
+        self.assertEqual(item["trace_level"], "NOT_INSTRUMENTED")
+        self.assertIsNone(item["aggregation_owner"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
