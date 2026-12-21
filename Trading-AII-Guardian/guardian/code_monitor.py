@@ -194,7 +194,8 @@ def check_source_changes() -> dict[str, Any] | None:
         else:
             current_functions.pop(path, None)
 
-    if previous.get("commit_sha") == commit_sha and old_files == current_files:
+    if (previous.get("commit_sha") == commit_sha and old_files == current_files
+            and not missing_function_baseline):
         return None
     save_code_snapshot(repository, git_ref, commit_sha,
                        {"files": current_files, "functions": current_functions})
