@@ -146,7 +146,7 @@ def audit_source(source: str) -> dict[str, Any]:
             "direct_trace_call": bool(calls & TRACE_CALL_NAMES),
             "decorated_boundary_trace": "trace_function" in decorators,
             "intermediate_formula_capture": False,
-            "aggregation_owner": AGGREGATED_HELPERS.get(name),
+            "aggregation_owner": AGGREGATED_HELPERS.get(name) if qualified == name else None,
         })
     counts = {
         "calculation_functions": len(inventory),
